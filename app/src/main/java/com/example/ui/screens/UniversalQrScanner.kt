@@ -202,9 +202,9 @@ fun classifyUniversalQr(rawValue: String): UniversalQrScanResult {
             Triple("Deriv", "DERIV", "DERIV")
         "ctrader" in haystack || "spotware" in haystack ->
             Triple("cTrader", "CTRADER", "CTRADER")
-        Regex("""\\b(mt5|metatrader\\s*5)\\b""").containsMatchIn(haystack) ->
+        Regex("""\b(mt5|metatrader\s*5)\b""").containsMatchIn(haystack) ->
             Triple("MetaTrader 5 (MT5)", "METATRADER_5", "METATRADER_5")
-        Regex("""\\b(mt4|metatrader\\s*4)\\b""").containsMatchIn(haystack) ->
+        Regex("""\b(mt4|metatrader\s*4)\b""").containsMatchIn(haystack) ->
             Triple("MetaTrader 4 (MT4)", "METATRADER_4", "METATRADER_4")
         "metatrader" in haystack || "metaquotes" in haystack ->
             Triple("MetaTrader (version not identified)", "", "")
