@@ -302,12 +302,12 @@ class BrokerSafetyRegressionTest {
     fun testConnection_labelsAsSimulatedPaperSandbox() = testScope.runTest {
         val testAccount = BrokerAccountEntity(
             id = 1,
-            brokerType = "METATRADER_5",
-            accountName = "Primary MT5",
-            accountId = "1092842",
-            apiTokenOrPassword = "demo",
-            serverOrEndpoint = "mt5.demo.server",
-            environment = "LIVE",
+            brokerType = "PAPER_TRADING",
+            accountName = "CashFlow Paper Sandbox",
+            accountId = "VIRTUAL-001",
+            apiTokenOrPassword = "",
+            serverOrEndpoint = "Local sandbox",
+            environment = "DEMO",
             balance = 10000.0,
             equity = 10000.0,
             freeMargin = 10000.0,
@@ -324,8 +324,7 @@ class BrokerSafetyRegressionTest {
         advanceUntilIdle()
 
         assertTrue(connectSuccess)
-        // Must be labeled as Paper / Simulated, never claiming live real-money execution
-        assertEquals("CONNECTED_PAPER", brokerManager.connectionStatus.value)
+        assertEquals("CONNECTED_DEMO", brokerManager.connectionStatus.value)
         assertTrue(connectMsg.contains("Paper / Simulated Sandbox"))
 
         // Stop background heartbeat before testScope completes
@@ -360,6 +359,60 @@ class BrokerSafetyRegressionTest {
         val validCrypto = parseValidPriceOrNull("$82,450.50")
         assertNotNull(validCrypto)
         assertEquals(82450.50, validCrypto!!, 0.01)
+    }
+
+    @Test
+    fun testExecuteTrade_serializesConcurrentDuplicateRequests() = testScope.runTest {
+        val successes = mutableListOf<Boolean>()
+        val messages = mutableListOf<String>()
+        repeat(2) {
+            brokerManager.executeTrade(
+                symbol = "XAU/USD", side = "BUY", entryPrice = 2650.0,
+                stopLoss = 2640.0, takeProfit = 2670.0, volume = 0.01
+            ) { success, message, _ ->
+                successes.add(success)
+                messages.add(message)
+            }
+        }
+        advanceUntilIdle()
+        assertEquals(1, successes.count { it })
+        assertEquals(1, successes.count { !it })
+        assertEquals(1, brokerManager.openPositions.value.count { it.symbol == "XAU/USD" && it.side == "BUY" })
+        assertTrue(messages.any { it.contains("Duplicate order detected") })
+    }
+
+    @Test
+    fun testConnect_rejectsPlannedBrokerAdapter() = testScope.runTest {
+        var accepted = true
+        var message = ""
+        brokerManager.connect(BrokerAccountEntity(
+            brokerType = "METATRADER_5", accountName = "MT5 Placeholder",
+            accountId = "demo", apiTokenOrPassword = "", serverOrEndpoint = "terminal"
+        )) { success, msg -> accepted = success; message = msg }
+        advanceUntilIdle()
+        assertFalse(accepted)
+        assertTrue(message.contains("adapter is not implemented"))
+        assertEquals("ERROR", brokerManager.connectionStatus.value)
+    }
+
+    @Test
+    fun testPaperConnectorRejectsLiveEnvironment() = testScope.runTest {
+        var accepted = true
+        var message = ""
+        brokerManager.connect(BrokerAccountEntity(
+            brokerType = "PAPER_TRADING", accountName = "Paper Sandbox",
+            accountId = "VIRTUAL-001", apiTokenOrPassword = "", serverOrEndpoint = "local",
+            environment = "LIVE"
+        )) { success, msg -> accepted = success; message = msg }
+        advanceUntilIdle()
+        assertFalse(accepted)
+        assertTrue(message.contains("simulation-only"))
+        assertEquals("ERROR", brokerManager.connectionStatus.value)
+    }
+
+    @Test
+    fun testBrokerManager_startsWithNoSamplePositions() {
+        assertTrue("New paper engine must not display fabricated positions", brokerManager.openPositions.value.isEmpty())
     }
 
     @Test
@@ -481,7 +534,7 @@ class BrokerSafetyRegressionTest {
         val todayStart = BrokerConnectionManager.getUtcDayStartTimestamp()
         val account = BrokerAccountEntity(
             id = 11,
-            brokerType = "DERIV",
+            brokerType = "PAPER_TRADING",
             accountName = "Risk Account",
             accountId = "CR-194821",
             apiTokenOrPassword = "token",
@@ -495,12 +548,18 @@ class BrokerSafetyRegressionTest {
         advanceUntilIdle()
         brokerManager.stopAllSimulation()
 
-        // Explicitly set unrealizedPnL on POS-91824 to -$50.00 (loss > $20.00 limit)
-        brokerManager.updatePositionPnLForTesting("POS-91824", -50.0)
+        var openedTicket = ""
+        brokerManager.executeTrade(
+            symbol = "EUR/USD", side = "BUY", entryPrice = 1.0850,
+            stopLoss = 1.0800, takeProfit = 1.0950, volume = 0.05
+        ) { ok, _, position -> if (ok) openedTicket = position?.ticketId.orEmpty() }
+        advanceUntilIdle()
+        assertTrue(openedTicket.isNotBlank())
+        brokerManager.updatePositionPnLForTesting(openedTicket, -50.0)
 
         var closeSuccess = false
         var closedPnl = 0.0
-        brokerManager.closePosition("POS-91824") { ok, pnl ->
+        brokerManager.closePosition(openedTicket) { ok, pnl ->
             closeSuccess = ok
             closedPnl = pnl
         }
@@ -516,18 +575,21 @@ class BrokerSafetyRegressionTest {
 
         // Verify subsequent trade is blocked
         var tradeBlocked = false
+        var blockMessage = ""
         brokerManager.executeTrade(
-            symbol = "EUR/USD",
+            symbol = "XAU/USD",
             side = "BUY",
-            entryPrice = 1.0850,
-            stopLoss = 1.0800,
-            takeProfit = 1.0950,
+            entryPrice = 2650.0,
+            stopLoss = 2640.0,
+            takeProfit = 2670.0,
             volume = 0.05
         ) { ok, msg, _ ->
             tradeBlocked = !ok
+            blockMessage = msg
         }
         advanceUntilIdle()
         assertTrue("Subsequent trade must be blocked by tripped circuit breaker", tradeBlocked)
+        assertTrue(blockMessage.contains("Daily-loss circuit breaker is active"))
         brokerManager.stopAllSimulation()
     }
 
@@ -536,7 +598,7 @@ class BrokerSafetyRegressionTest {
         val todayStart = BrokerConnectionManager.getUtcDayStartTimestamp()
         val account = BrokerAccountEntity(
             id = 12,
-            brokerType = "DERIV",
+            brokerType = "PAPER_TRADING",
             accountName = "Winning Check Account",
             accountId = "CR-194821",
             apiTokenOrPassword = "token",
@@ -550,12 +612,18 @@ class BrokerSafetyRegressionTest {
         advanceUntilIdle()
         brokerManager.stopAllSimulation()
 
-        // Set unrealizedPnL on POS-73910 to +35.00 (winning trade)
-        brokerManager.updatePositionPnLForTesting("POS-73910", 35.0)
+        var openedTicket = ""
+        brokerManager.executeTrade(
+            symbol = "GBP/USD", side = "BUY", entryPrice = 1.2500,
+            stopLoss = 1.2450, takeProfit = 1.2600, volume = 0.05
+        ) { ok, _, position -> if (ok) openedTicket = position?.ticketId.orEmpty() }
+        advanceUntilIdle()
+        assertTrue(openedTicket.isNotBlank())
+        brokerManager.updatePositionPnLForTesting(openedTicket, 35.0)
 
         var closeSuccess = false
         var closedPnl = 0.0
-        brokerManager.closePosition("POS-73910") { ok, pnl ->
+        brokerManager.closePosition(openedTicket) { ok, pnl ->
             closeSuccess = ok
             closedPnl = pnl
         }

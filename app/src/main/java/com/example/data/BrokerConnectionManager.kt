@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.random.Random
@@ -33,6 +35,8 @@ class BrokerConnectionManager(
 
     var onAccountUpdated: ((BrokerAccountEntity) -> Unit)? = null
 
+    private val executionMutex = Mutex()
+    private val lastAcceptedOrderAt = mutableMapOf<String, Long>()
     private var heartbeatJob: Job? = null
     private var priceUpdateJob: Job? = null
 
@@ -71,43 +75,31 @@ class BrokerConnectionManager(
     }
 
     init {
-        // Initialize with default demo paper positions to illustrate
-        val samplePositions = listOf(
-            BrokerPosition(
-                ticketId = "POS-91824",
-                brokerType = "DERIV",
-                accountId = "CR-194821",
-                symbol = "Vol 75 Index",
-                side = "BUY",
-                volume = 0.5,
-                openPrice = 428.50,
-                currentPrice = 432.10,
-                stopLoss = 420.00,
-                takeProfit = 445.00,
-                unrealizedPnL = 18.00,
-                openTime = System.currentTimeMillis() - 1800000
-            ),
-            BrokerPosition(
-                ticketId = "POS-73910",
-                brokerType = "METATRADER_5",
-                accountId = "2094812",
-                symbol = "EUR/USD",
-                side = "BUY",
-                volume = 0.10,
-                openPrice = 1.0845,
-                currentPrice = 1.0862,
-                stopLoss = 1.0810,
-                takeProfit = 1.0920,
-                unrealizedPnL = 17.00,
-                openTime = System.currentTimeMillis() - 3600000
-            )
-        )
-        _openPositions.value = samplePositions
+        // No fabricated positions: positions are created only by explicit paper orders.
         startMarketSimulation()
     }
 
     fun connect(account: BrokerAccountEntity, onComplete: (Boolean, String) -> Unit) {
         scope.launch {
+            val connector = UniversalTradingConnectorRegistry.findByBrokerType(account.brokerType)
+            if (connector == null || connector.implementationStatus != ConnectorImplementationStatus.AVAILABLE) {
+                heartbeatJob?.cancel()
+                _connectedAccount.value = null
+                _connectionStatus.value = "ERROR"
+                val err = UniversalTradingConnectorRegistry.unavailableMessage(account.brokerType)
+                addLog(account.brokerType, "CONNECT_REJECTED", err, false)
+                onComplete(false, err)
+                return@launch
+            }
+            if (account.environment.equals("LIVE", ignoreCase = true)) {
+                heartbeatJob?.cancel()
+                _connectedAccount.value = null
+                _connectionStatus.value = "ERROR"
+                val err = "CashFlow Paper Engine is simulation-only and cannot connect in LIVE mode. Select DEMO."
+                addLog(account.brokerType, "CONNECT_REJECTED", err, false)
+                onComplete(false, err)
+                return@launch
+            }
             _connectionStatus.value = "CONNECTING"
             addLog(account.brokerType, "CONNECT", "Initiating handshake with ${account.brokerType} [${account.serverOrEndpoint}]...")
 
@@ -179,6 +171,7 @@ class BrokerConnectionManager(
         onComplete: (Boolean, String, BrokerPosition?) -> Unit
     ) {
         scope.launch {
+            executionMutex.withLock {
             val rawAccount = _connectedAccount.value
             val account = if (rawAccount != null) {
                 val rolled = checkAndRolloverDailyLoss(rawAccount)
@@ -192,6 +185,15 @@ class BrokerConnectionManager(
             val brokerName = account?.brokerType ?: "PAPER_TRADING"
             val accountId = account?.accountId ?: "VIRTUAL-001"
 
+            // Native paper engine only. Planned connectors must never appear to execute
+            // by routing an external account's request into the local simulator.
+            if (account != null && account.brokerType != "PAPER_TRADING") {
+                val err = UniversalTradingConnectorRegistry.unavailableMessage(account.brokerType)
+                addLog(brokerName, "ORDER_REJECTED", err, false)
+                onComplete(false, err, null)
+                return@withLock
+            }
+
             // Circuit Breaker: Enforce daily loss limit
             if (account != null && account.dailyLossLimit > 0.0) {
                 val isTripped = account.isCircuitBreakerTripped || account.dailyRealizedLoss >= account.dailyLossLimit
@@ -199,20 +201,30 @@ class BrokerConnectionManager(
                     val err = "Execution rejected: Daily-loss circuit breaker is active for $brokerName (Realized loss: $${String.format(java.util.Locale.US, "%.2f", account.dailyRealizedLoss)} >= Limit: $${String.format(java.util.Locale.US, "%.2f", account.dailyLossLimit)}). Trading halted for current session."
                     addLog(brokerName, "CIRCUIT_BREAKER_BLOCKED", err, false)
                     onComplete(false, err, null)
-                    return@launch
+                    return@withLock
                 }
             }
 
-            // 0. Duplicate order check within 5-second cooldown on same symbol and side
+            // Normalize inputs; reject same-side open orders and enforce a five-second cooldown.
             val normalizedSide = side.trim().uppercase()
-            val isDuplicate = _openPositions.value.any {
-                it.symbol == symbol && it.side == normalizedSide && (System.currentTimeMillis() - it.openTime) < 5_000L
-            }
-            if (isDuplicate) {
-                val err = "Execution rejected: Duplicate order detected on $symbol ($normalizedSide) within cooldown period."
+            val normalizedSymbol = symbol.trim().uppercase()
+            if (normalizedSymbol.isBlank()) {
+                val err = "Execution rejected: Symbol cannot be blank."
                 addLog(brokerName, "ORDER_REJECTED", err, false)
                 onComplete(false, err, null)
-                return@launch
+                return@withLock
+            }
+            val orderKey = "$accountId|$normalizedSymbol|$normalizedSide"
+            val lastAccepted = lastAcceptedOrderAt[orderKey]
+            val coolingDown = lastAccepted != null && (System.currentTimeMillis() - lastAccepted) < 5_000L
+            val hasSameSideOpenPosition = _openPositions.value.any {
+                it.accountId == accountId && it.symbol.trim().uppercase() == normalizedSymbol && it.side.trim().uppercase() == normalizedSide
+            }
+            if (hasSameSideOpenPosition || coolingDown) {
+                val err = "Execution rejected: Duplicate order detected on $normalizedSymbol ($normalizedSide); same-side position or 5-second cooldown is active."
+                addLog(brokerName, "ORDER_REJECTED", err, false)
+                onComplete(false, err, null)
+                return@withLock
             }
 
             // Check sufficient free margin if account is connected
@@ -221,7 +233,7 @@ class BrokerConnectionManager(
                 val err = "Execution rejected: Insufficient free margin ($${String.format(java.util.Locale.US, "%.2f", account.freeMargin)} < required $${String.format(java.util.Locale.US, "%.2f", requiredMargin)})."
                 addLog(brokerName, "ORDER_REJECTED", err, false)
                 onComplete(false, err, null)
-                return@launch
+                return@withLock
             }
 
             // 1. Validate entryPrice
@@ -229,7 +241,7 @@ class BrokerConnectionManager(
                 val err = "Execution rejected: Invalid entry price ($entryPrice). Price must be positive and finite."
                 addLog(brokerName, "ORDER_REJECTED", err, false)
                 onComplete(false, err, null)
-                return@launch
+                return@withLock
             }
 
             // 2. Validate volume
@@ -237,7 +249,7 @@ class BrokerConnectionManager(
                 val err = "Execution rejected: Invalid volume ($volume). Volume must be positive and finite."
                 addLog(brokerName, "ORDER_REJECTED", err, false)
                 onComplete(false, err, null)
-                return@launch
+                return@withLock
             }
 
             // 3. Validate stop-loss and take-profit
@@ -246,7 +258,7 @@ class BrokerConnectionManager(
                 val err = "Execution rejected: Invalid stop-loss ($stopLoss) or take-profit ($takeProfit). Levels must be positive and finite."
                 addLog(brokerName, "ORDER_REJECTED", err, false)
                 onComplete(false, err, null)
-                return@launch
+                return@withLock
             }
 
             // 4. Validate brackets per existing trade model
@@ -255,23 +267,23 @@ class BrokerConnectionManager(
                     val err = "Execution rejected: Invalid BUY brackets. Stop-loss ($stopLoss) must be below entry ($entryPrice) and take-profit ($takeProfit) above entry."
                     addLog(brokerName, "ORDER_REJECTED", err, false)
                     onComplete(false, err, null)
-                    return@launch
+                    return@withLock
                 }
             } else if (normalizedSide == "SELL") {
                 if (stopLoss <= entryPrice || takeProfit >= entryPrice) {
                     val err = "Execution rejected: Invalid SELL brackets. Stop-loss ($stopLoss) must be above entry ($entryPrice) and take-profit ($takeProfit) below entry."
                     addLog(brokerName, "ORDER_REJECTED", err, false)
                     onComplete(false, err, null)
-                    return@launch
+                    return@withLock
                 }
             } else {
                 val err = "Execution rejected: Unsupported trade action ($side). Only BUY or SELL can be executed."
                 addLog(brokerName, "ORDER_REJECTED", err, false)
                 onComplete(false, err, null)
-                return@launch
+                return@withLock
             }
 
-            addLog(brokerName, "ORDER_REQUEST", "[PAPER] Routing $side $volume lots on $symbol @ $entryPrice (SL: $stopLoss, TP: $takeProfit)...")
+            addLog(brokerName, "ORDER_REQUEST", "[PAPER] Routing $normalizedSide $volume lots on $normalizedSymbol @ $entryPrice (SL: $stopLoss, TP: $takeProfit)...")
             delay(350) // Network roundtrip to simulated paper engine
 
             val ticket = "TKT-${Random.nextInt(100000, 999999)}"
@@ -279,8 +291,8 @@ class BrokerConnectionManager(
                 ticketId = ticket,
                 brokerType = brokerName,
                 accountId = accountId,
-                symbol = symbol,
-                side = side.uppercase(),
+                symbol = normalizedSymbol,
+                side = normalizedSide,
                 volume = volume,
                 openPrice = entryPrice,
                 currentPrice = entryPrice,
@@ -293,6 +305,7 @@ class BrokerConnectionManager(
             val updatedList = _openPositions.value.toMutableList()
             updatedList.add(0, position)
             _openPositions.value = updatedList
+            lastAcceptedOrderAt[orderKey] = System.currentTimeMillis()
 
             // Update balance and equity if applicable
             account?.let { acc ->
@@ -303,6 +316,7 @@ class BrokerConnectionManager(
             val successMsg = "Successfully executed $side on $brokerName! Ticket: #$ticket at price $entryPrice"
             addLog(brokerName, "ORDER_OPENED", successMsg, true)
             onComplete(true, successMsg, position)
+            }
         }
     }
 
@@ -314,6 +328,8 @@ class BrokerConnectionManager(
                 val pnl = if (rawPnl.isNaN() || rawPnl.isInfinite()) 0.0 else rawPnl
                 val updated = _openPositions.value.filter { it.ticketId != ticketId }
                 _openPositions.value = updated
+                val closedOrderKey = "${pos.accountId}|${pos.symbol.trim().uppercase()}|${pos.side.trim().uppercase()}"
+                lastAcceptedOrderAt[closedOrderKey] = System.currentTimeMillis()
 
                 // Credit PnL to connected account and update daily-loss tracking
                 _connectedAccount.value?.let { currentAcc ->
@@ -380,6 +396,10 @@ class BrokerConnectionManager(
                 if (p.isNaN() || p.isInfinite()) 0.0 else p
             }
             _openPositions.value = emptyList()
+            list.forEach { pos ->
+                val closedOrderKey = "${pos.accountId}|${pos.symbol.trim().uppercase()}|${pos.side.trim().uppercase()}"
+                lastAcceptedOrderAt[closedOrderKey] = System.currentTimeMillis()
+            }
 
             _connectedAccount.value?.let { currentAcc ->
                 val acc = checkAndRolloverDailyLoss(currentAcc)
