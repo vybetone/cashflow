@@ -97,14 +97,20 @@ fun UniversalQrScannerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Universal QR Scanner") },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Universal QR Scanner")
+                Button(onClick = { imagePicker.launch("image/*") }, enabled = !scanComplete, modifier = Modifier.fillMaxWidth()) {
+                    Text("Choose screenshot / gallery image")
+                }
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Scan a QR code from a trading or financial platform. This identifies the provider only; it does not log in or connect automatically.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Button(onClick = { imagePicker.launch("image/*") }, enabled = !scanComplete) { Text("Scan QR from screenshot / gallery") }
                 if (hasCameraPermission && !scanComplete) {
                     AndroidView(
                         modifier = Modifier.fillMaxWidth().height(300.dp),
@@ -146,7 +152,7 @@ fun UniversalQrScannerDialog(
                             previewView
                         }
                     )
-                    Text("Align the QR code inside the camera view, or choose a screenshot above to scan a QR displayed on this phone.", style = MaterialTheme.typography.bodySmall)
+                    Text("To scan a QR displayed on this phone, take a screenshot first, then choose it using the button above.", style = MaterialTheme.typography.bodySmall)
                 } else if (permissionDenied) {
                     Text("Camera permission is required. Enable camera access in Android settings and try again.")
                 } else if (!hasCameraPermission) {
