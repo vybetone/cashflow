@@ -598,7 +598,7 @@ class BrokerSafetyRegressionTest {
         val todayStart = BrokerConnectionManager.getUtcDayStartTimestamp()
         val account = BrokerAccountEntity(
             id = 12,
-            brokerType = "DERIV",
+            brokerType = "PAPER_TRADING",
             accountName = "Winning Check Account",
             accountId = "CR-194821",
             apiTokenOrPassword = "token",
