@@ -104,7 +104,8 @@ fun UniversalQrScannerDialog(
                     "Scan a QR code from a trading or financial platform. This identifies the provider only; it does not log in or connect automatically.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Button(onClick = { imagePicker.launch("image/*") }, enabled = !scanComplete) { Text("Scan QR from screenshot / gallery") }\n                if (hasCameraPermission && !scanComplete) {
+                Button(onClick = { imagePicker.launch("image/*") }, enabled = !scanComplete) { Text("Scan QR from screenshot / gallery") }
+                if (hasCameraPermission && !scanComplete) {
                     AndroidView(
                         modifier = Modifier.fillMaxWidth().height(300.dp),
                         factory = { viewContext ->
