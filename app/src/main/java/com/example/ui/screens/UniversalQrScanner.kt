@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
@@ -70,6 +69,25 @@ fun UniversalQrScannerDialog(
             BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         )
     }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null && !scanComplete) {
+            runCatching { InputImage.fromFilePath(context, uri) }
+                .onSuccess { image ->
+                    scanner.process(image)
+                        .addOnSuccessListener { barcodes ->
+                            val raw = barcodes.firstOrNull { it.format == Barcode.FORMAT_QR_CODE }?.rawValue
+                            if (!raw.isNullOrBlank() && !scanComplete) {
+                                scanComplete = true
+                                onQrScanned(classifyUniversalQr(raw))
+                            } else {
+                                cameraError = "No QR code found in this image. Try a clearer screenshot."
+                            }
+                        }
+                        .addOnFailureListener { cameraError = "Could not decode the selected image. Try another screenshot." }
+                }
+                .onFailure { cameraError = "Could not open the selected image." }
+        }
+    }
     DisposableEffect(Unit) {
         onDispose {
             runCatching { boundCameraProvider?.unbindAll() }
@@ -86,7 +104,7 @@ fun UniversalQrScannerDialog(
                     "Scan a QR code from a trading or financial platform. This identifies the provider only; it does not log in or connect automatically.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                if (hasCameraPermission && !scanComplete) {
+                Button(onClick = { imagePicker.launch("image/*") }, enabled = !scanComplete) { Text("Scan QR from screenshot / gallery") }\n                if (hasCameraPermission && !scanComplete) {
                     AndroidView(
                         modifier = Modifier.fillMaxWidth().height(300.dp),
                         factory = { viewContext ->
@@ -127,7 +145,7 @@ fun UniversalQrScannerDialog(
                             previewView
                         }
                     )
-                    Text("Align the QR code inside the camera view.", style = MaterialTheme.typography.bodySmall)
+                    Text("Align the QR code inside the camera view, or choose a screenshot above to scan a QR displayed on this phone.", style = MaterialTheme.typography.bodySmall)
                 } else if (permissionDenied) {
                     Text("Camera permission is required. Enable camera access in Android settings and try again.")
                 } else if (!hasCameraPermission) {
