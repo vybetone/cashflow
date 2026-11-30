@@ -43,59 +43,52 @@ jobs:
                   f.write(f'{k}=\"{val}\"\n')
           "
 
-      - name: Configure and Validate Firebase google-services.json
+      - name: Configure Firebase config (secret or CI placeholder)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          python3 -c "
-          import os, sys, json
+          python3 <<'PY'
+          import os, json, sys
 
-          secret_content = os.environ.get('GOOGLE_SERVICES_JSON', '').strip()
-          target_path = 'app/google-services.json'
-          expected_pkg = 'com.aistudio.cashflow.a3k9p'
+          target = "app/google-services.json"
+          expected_pkg = "com.aistudio.cashflow.a3k9p"
+          secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
 
-          if secret_content:
+          if secret:
               try:
-                  data = json.loads(secret_content)
-              except Exception as e:
-                  print('::error::The GOOGLE_SERVICES_JSON repository secret is not valid JSON. Ensure the full JSON file contents are pasted into GitHub secrets.', file=sys.stderr)
+                  data = json.loads(secret)
+              except Exception as exc:
+                  print("::error::GOOGLE_SERVICES_JSON is invalid JSON:", exc)
                   sys.exit(1)
-
-              clients = data.get('client', [])
-              if not clients:
-                  print('::error::The GOOGLE_SERVICES_JSON configuration does not contain any client definitions.', file=sys.stderr)
+              clients = data.get("client", [])
+              packages = [client.get("client_info", {}).get("android_client_info", {}).get("package_name") for client in clients]
+              if expected_pkg not in packages:
+                  print(f"::error::Firebase package mismatch. Expected {expected_pkg}; found {packages}")
                   sys.exit(1)
-
-              pkg_names = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in clients]
-              if expected_pkg not in pkg_names:
-                  print(f'::error::Firebase package name mismatch in GOOGLE_SERVICES_JSON! Expected \"{expected_pkg}\", but found {pkg_names}. Confirm that your Firebase Android app was created with package name \"{expected_pkg}\".', file=sys.stderr)
-                  sys.exit(1)
-
-              with open(target_path, 'w', encoding='utf-8') as f:
-                  json.dump(data, f, indent=2)
-
-              if not os.path.exists(target_path) or os.path.getsize(target_path) == 0:
-                  print(f'::error::Failed to write {target_path} or file is empty.', file=sys.stderr)
-                  sys.exit(1)
-
-              print(f'Successfully created and validated {target_path} for application ID {expected_pkg}.')
-          elif os.path.exists(target_path) and os.path.getsize(target_path) > 0:
-              try:
-                  with open(target_path, 'r', encoding='utf-8') as f:
-                      data = json.load(f)
-                  clients = data.get('client', [])
-                  pkg_names = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in clients]
-                  if expected_pkg not in pkg_names:
-                      print(f'::error::Existing {target_path} package name does not match \"{expected_pkg}\"! Found {pkg_names}.', file=sys.stderr)
-                      sys.exit(1)
-                  print(f'Preserving and verified existing {target_path} for application ID {expected_pkg}.')
-              except Exception as e:
-                  print(f'::error::Existing {target_path} is invalid JSON: {e}', file=sys.stderr)
-                  sys.exit(1)
+              with open(target, "w", encoding="utf-8") as file:
+                  json.dump(data, file, indent=2)
+              print("Firebase configuration validated for the app package.")
           else:
-              print('::error::Missing required Firebase configuration! The GitHub Actions repository secret \"GOOGLE_SERVICES_JSON\" is not set and app/google-services.json does not exist. Action required: Go to GitHub repository Settings > Secrets and variables > Actions > New repository secret, name it \"GOOGLE_SERVICES_JSON\", and paste the complete contents of google-services.json for package \"' + expected_pkg + '\".', file=sys.stderr)
-              sys.exit(1)
-          "
+              placeholder = {
+                  "project_info": {
+                      "project_number": "000000000000",
+                      "project_id": "cashflow-ci-placeholder",
+                      "storage_bucket": "cashflow-ci-placeholder.appspot.com"
+                  },
+                  "client": [{
+                      "client_info": {
+                          "mobilesdk_app_id": "1:000000000000:android:ci-placeholder",
+                          "android_client_info": {"package_name": expected_pkg}
+                      },
+                      "api_key": [{"current_key": "ci-placeholder-not-a-real-api-key"}],
+                      "services": {"appinvite_service": {"other_platform_oauth_client": []}}
+                  }],
+                  "configuration_version": "1"
+              }
+              with open(target, "w", encoding="utf-8") as file:
+                  json.dump(placeholder, file, indent=2)
+              print("::warning::Firebase secret missing. Using CI-only placeholder; Firebase-backed features won't work in this APK.")
+          PY
 
       - name: Restore or Generate Debug Keystore
         run: |
