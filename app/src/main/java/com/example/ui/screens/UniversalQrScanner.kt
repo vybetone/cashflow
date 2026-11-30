@@ -39,7 +39,13 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
 /** Scan-only QR reader: it never authenticates, saves credentials, or creates a broker link. */
-data class UniversalQrScanResult(val provider: String, val kind: String, val message: String)
+data class UniversalQrScanResult(
+    val provider: String,
+    val kind: String,
+    val message: String,
+    /** Broker key is only a UI suggestion; it never proves identity or enables a connection. */
+    val brokerTypeKey: String? = null
+)
 
 @Composable
 fun UniversalQrScannerDialog(
@@ -181,36 +187,54 @@ fun UniversalQrScannerDialog(
     )
 }
 
-/** Provider labels are heuristic only; QR content is never treated as trusted credentials. */
+/**
+ * Classifies common provider QR formats without retaining or returning the raw payload.
+ * Provider labels are hints only: QR contents are untrusted and never become credentials.
+ */
 fun classifyUniversalQr(rawValue: String): UniversalQrScanResult {
     val trimmed = rawValue.trim()
-    val lower = trimmed.lowercase()
+    val lower = Uri.decode(trimmed).lowercase()
     val host = runCatching { Uri.parse(trimmed).host?.lowercase().orEmpty() }.getOrDefault("")
     val haystack = "$host $lower"
-    val provider = when {
-        "deriv" in haystack || "binary.com" in haystack -> "Deriv"
-        "exness" in haystack -> "Exness"
-        "metatrader" in haystack || "metaquotes" in haystack || "mt5" in haystack || "mt4" in haystack -> "MetaTrader (MT4/MT5)"
-        "ctrader" in haystack || "spotware" in haystack -> "cTrader"
-        "oanda" in haystack -> "OANDA"
-        "binance" in haystack -> "Binance"
-        "coinbase" in haystack -> "Coinbase"
-        "interactivebrokers" in haystack || "ibkr" in haystack -> "Interactive Brokers"
-        "tradingview" in haystack -> "TradingView"
-        else -> "Unknown / Custom provider"
+
+    val match = when {
+        "deriv.com" in haystack || "derivws.com" in haystack || "binary.com" in haystack ->
+            Triple("Deriv", "DERIV", "DERIV")
+        "ctrader" in haystack || "spotware" in haystack ->
+            Triple("cTrader", "CTRADER", "CTRADER")
+        Regex("""\b(mt5|metatrader\s*5)\b""").containsMatchIn(haystack) ->
+            Triple("MetaTrader 5 (MT5)", "METATRADER_5", "METATRADER_5")
+        Regex("""\b(mt4|metatrader\s*4)\b""").containsMatchIn(haystack) ->
+            Triple("MetaTrader 4 (MT4)", "METATRADER_4", "METATRADER_4")
+        "metatrader" in haystack || "metaquotes" in haystack ->
+            Triple("MetaTrader (version not identified)", "", "")
+        "exness" in haystack -> Triple("Exness", "", "")
+        "oanda" in haystack -> Triple("OANDA", "OANDA", "OANDA")
+        "binance" in haystack -> Triple("Binance", "BINANCE", "BINANCE")
+        "coinbase" in haystack -> Triple("Coinbase", "COINBASE", "COINBASE")
+        "interactivebrokers" in haystack || "ibkr" in haystack -> Triple("Interactive Brokers", "INTERACTIVE_BROKERS", "INTERACTIVE_BROKERS")
+        "tradingview" in haystack -> Triple("TradingView", "TRADINGVIEW", "TRADINGVIEW")
+        else -> Triple("Unknown / Custom provider", "", "")
     }
+
     val kind = when {
-        trimmed.startsWith("https://", true) || trimmed.startsWith("http://", true) -> "Web link / provider handoff"
         lower.startsWith("otpauth://") -> "Authenticator QR (not a broker connection)"
         lower.startsWith("wc:") -> "WalletConnect request (requires wallet-specific approval)"
+        lower.startsWith("https://") || lower.startsWith("http://") -> "Web link / provider handoff"
         lower.startsWith("data:") -> "Encoded data payload"
         else -> "Text or provider-specific payload"
     }
     val message = when {
-        provider == "Unknown / Custom provider" -> "Provider not recognised. Do not enter secrets into an unverified page."
-        provider == "TradingView" -> "TradingView QR codes are platform references; they do not establish broker authentication."
-        lower.startsWith("otpauth://") -> "This appears to be an authenticator setup QR, not a trading-account connector."
-        else -> "Provider recognised from QR content only. A verified connector and explicit authentication are still required."
+        kind.startsWith("Authenticator") -> "This is an authenticator setup QR, not a broker connector."
+        kind.startsWith("WalletConnect") -> "Wallet connection requests are not supported by the broker connector."
+        match.first.startsWith("MetaTrader (version") -> "MetaTrader detected, but the QR does not clearly identify MT4 or MT5. Choose the version manually."
+        match.first == "Unknown / Custom provider" -> "Provider not recognised. Do not open unknown links or enter secrets into an unverified page."
+        else -> "Provider classification is a hint only. Verify the broker and server independently; no authentication has occurred."
     }
-    return UniversalQrScanResult(provider, kind, message)
+    return UniversalQrScanResult(
+        provider = match.first,
+        kind = kind,
+        message = message,
+        brokerTypeKey = match.second.ifBlank { null }
+    )
 }

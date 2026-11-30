@@ -16,3 +16,12 @@ A real provider connection requires a separately implemented, provider-approved 
 
 ## Build
 The source change adds the ML Kit barcode-scanning dependency. Android camera permission was already present in the application manifest. Build/test verification is still required in CI before merging.
+
+
+## Provider-aware demo onboarding
+- Provider recognition now distinguishes MT4 from MT5 when the QR text explicitly identifies the version, and recognises Deriv and cTrader links.
+- Generic MetaTrader/MetaQuotes payloads remain version-ambiguous and are not guessed.
+- A recognised provider preselects the matching broker type in the manual account setup form. This is a convenience only, not proof that the QR or server is authentic.
+- The setup remains demo-first. The scanner does not connect, authenticate, extract tokens/passwords, or send QR payloads to a server.
+- Deriv, MT4, MT5, and cTrader execution adapters remain unavailable until their official authentication/terminal bridge implementations and integration tests are completed. The app must not simulate a successful external connection or route external orders into the local paper engine.
+- Authenticator and WalletConnect QR types are explicitly excluded from broker onboarding.
