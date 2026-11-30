@@ -290,6 +290,7 @@ class BrokerConnectionManager(
             onComplete(true, successMsg, position)
             }
         }
+    }
 
     fun closePosition(ticketId: String, onComplete: (Boolean, Double) -> Unit) {
         scope.launch {
