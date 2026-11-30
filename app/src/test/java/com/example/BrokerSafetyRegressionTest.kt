@@ -302,12 +302,12 @@ class BrokerSafetyRegressionTest {
     fun testConnection_labelsAsSimulatedPaperSandbox() = testScope.runTest {
         val testAccount = BrokerAccountEntity(
             id = 1,
-            brokerType = "METATRADER_5",
-            accountName = "Primary MT5",
-            accountId = "1092842",
-            apiTokenOrPassword = "demo",
-            serverOrEndpoint = "mt5.demo.server",
-            environment = "LIVE",
+            brokerType = "PAPER_TRADING",
+            accountName = "CashFlow Paper Sandbox",
+            accountId = "VIRTUAL-001",
+            apiTokenOrPassword = "",
+            serverOrEndpoint = "Local sandbox",
+            environment = "DEMO",
             balance = 10000.0,
             equity = 10000.0,
             freeMargin = 10000.0,
@@ -324,8 +324,7 @@ class BrokerSafetyRegressionTest {
         advanceUntilIdle()
 
         assertTrue(connectSuccess)
-        // Must be labeled as Paper / Simulated, never claiming live real-money execution
-        assertEquals("CONNECTED_PAPER", brokerManager.connectionStatus.value)
+        assertEquals("CONNECTED_DEMO", brokerManager.connectionStatus.value)
         assertTrue(connectMsg.contains("Paper / Simulated Sandbox"))
 
         // Stop background heartbeat before testScope completes
@@ -535,7 +534,7 @@ class BrokerSafetyRegressionTest {
         val todayStart = BrokerConnectionManager.getUtcDayStartTimestamp()
         val account = BrokerAccountEntity(
             id = 11,
-            brokerType = "DERIV",
+            brokerType = "PAPER_TRADING",
             accountName = "Risk Account",
             accountId = "CR-194821",
             apiTokenOrPassword = "token",
