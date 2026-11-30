@@ -397,21 +397,18 @@ class BrokerSafetyRegressionTest {
     }
 
     @Test
-    fun testExecuteTrade_refusesToSimulateSelectedExternalBroker() = testScope.runTest {
+    fun testPaperConnectorRejectsLiveEnvironment() = testScope.runTest {
         var accepted = true
         var message = ""
         brokerManager.connect(BrokerAccountEntity(
-            brokerType = "METATRADER_5", accountName = "MT5 Placeholder",
-            accountId = "demo", apiTokenOrPassword = "", serverOrEndpoint = "terminal"
-        )) { _, _ -> }
-        advanceUntilIdle()
-        brokerManager.executeTrade("EUR/USD", "BUY", 1.0850, 1.0800, 1.0950, 0.01) { ok, msg, _ ->
-            accepted = ok; message = msg
-        }
+            brokerType = "PAPER_TRADING", accountName = "Paper Sandbox",
+            accountId = "VIRTUAL-001", apiTokenOrPassword = "", serverOrEndpoint = "local",
+            environment = "LIVE"
+        )) { success, msg -> accepted = success; message = msg }
         advanceUntilIdle()
         assertFalse(accepted)
-        assertTrue(message.contains("adapter is not implemented"))
-        assertTrue(brokerManager.openPositions.value.isEmpty())
+        assertTrue(message.contains("simulation-only"))
+        assertEquals("ERROR", brokerManager.connectionStatus.value)
     }
 
     @Test
