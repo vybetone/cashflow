@@ -36,3 +36,5 @@ Until a connector is implemented, the connection manager rejects it explicitly. 
 4. Account and position reconciliation plus instrument/symbol mapping.
 5. Demo end-to-end tests, rate-limit handling, reconnect recovery.
 6. Explicit live authorization, risk controls, and a verified emergency stop.
+
+CI debug builds may use a clearly marked placeholder Firebase configuration when repository secrets are unavailable; that artifact cannot use Firebase-backed services until a real Firebase config is supplied.
