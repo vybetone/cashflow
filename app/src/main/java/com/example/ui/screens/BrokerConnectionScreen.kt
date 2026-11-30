@@ -1463,7 +1463,7 @@ private fun BrokerAccountEditDialog(
     onDismiss: () -> Unit,
     onSave: (BrokerAccountEntity) -> Unit
 ) {
-    var brokerType by remember { mutableStateOf(account?.brokerType ?: "DERIV") }
+    var brokerType by remember { mutableStateOf(account?.brokerType ?: "PAPER_TRADING") }
     var accountName by remember { mutableStateOf(account?.accountName ?: "") }
     var accountId by remember { mutableStateOf(account?.accountId ?: "") }
     var tokenOrPass by remember { mutableStateOf(account?.apiTokenOrPassword ?: "") }
