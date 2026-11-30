@@ -11,10 +11,8 @@ input string CF_EXPECTED_SERVER_FRAGMENT = ""; // optional server allow-list sub
 
 bool IsDemoAccount()
 {
-   long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
-   return (mode == ACCOUNT_TRADE_MODE_DEMO);
+   return (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO);
 }
-
 string JsonEscape(const string value)
 {
    string out = value;
@@ -24,14 +22,12 @@ string JsonEscape(const string value)
    StringReplace(out, "\n", " ");
    return out;
 }
-
 string SideFromType(long type)
 {
    if(type == POSITION_TYPE_BUY) return "BUY";
    if(type == POSITION_TYPE_SELL) return "SELL";
    return "UNKNOWN";
 }
-
 string BuildPositionsJson()
 {
    string items = "[";
@@ -54,10 +50,8 @@ string BuildPositionsJson()
       items += "\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2);
       items += "}";
    }
-   items += "]";
-   return items;
+   return items + "]";
 }
-
 string BuildPayload()
 {
    long mode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
@@ -79,15 +73,13 @@ string BuildPayload()
    payload += "\"marginLevel\":" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_LEVEL), 2) + ",";
    payload += "\"positions\":" + BuildPositionsJson() + ",";
    payload += "\"serverTime\":" + IntegerToString((long)TimeTradeServer());
-   payload += "}";
-   return payload;
+   return payload + "}";
 }
-
 void SendTelemetry()
 {
    if(!CF_ALLOW_DEMO_ONLY || !IsDemoAccount())
    {
-      Print("CashFlow bridge stopped: terminal account is not DEMO. No telemetry sent.");
+      Print("CashFlow bridge stopped: terminal is not DEMO. No telemetry sent.");
       EventKillTimer();
       return;
    }
@@ -98,21 +90,21 @@ void SendTelemetry()
       return;
    }
    string server = AccountInfoString(ACCOUNT_SERVER);
-   if(CF_EXPECTED_SERVER_FRAGMENT != "" &&
-      StringFind(server, CF_EXPECTED_SERVER_FRAGMENT) < 0)
+   if(CF_EXPECTED_SERVER_FRAGMENT != "" && StringFind(server, CF_EXPECTED_SERVER_FRAGMENT) < 0)
    {
       Print("CashFlow bridge: server allow-list check failed; telemetry not sent.");
       return;
    }
-
-   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + CF_BEARER_TOKEN + "\r\n";
+   string headers = "Content-Type: application/json\\r\\nAuthorization: Bearer " + CF_BEARER_TOKEN + "\\r\\n";
    string payload = BuildPayload();
    char data[], result[];
    StringToCharArray(payload, data, 0, WHOLE_ARRAY, CP_UTF8);
+   // Remove the C-string terminator; HTTP body must be valid JSON only.
+   int dataSize = ArraySize(data);
+   if(dataSize > 0) ArrayResize(data, dataSize - 1);
    string responseHeaders;
    ResetLastError();
-   int timeout = 8000;
-   int status = WebRequest("POST", CF_ENDPOINT, headers, timeout, data, result, responseHeaders);
+   int status = WebRequest("POST", CF_ENDPOINT, headers, 8000, data, result, responseHeaders);
    if(status == -1)
    {
       Print("CashFlow telemetry request failed. MT5 error=", GetLastError());
@@ -120,15 +112,14 @@ void SendTelemetry()
    }
    Print("CashFlow telemetry HTTP status: ", status);
 }
-
 int OnInit()
 {
    if(!CF_ALLOW_DEMO_ONLY || !IsDemoAccount())
    {
-      Print("CashFlow telemetry bridge only permits DEMO accounts. EA disabled.");
+      Print("CashFlow telemetry EA is DEMO-only. Initialization refused.");
       return INIT_FAILED;
    }
-   if(CF_INTERVAL_SECONDS < 15) 
+   if(CF_INTERVAL_SECONDS < 15)
    {
       Print("Minimum telemetry interval is 15 seconds.");
       return INIT_PARAMETERS_INCORRECT;
@@ -137,7 +128,6 @@ int OnInit()
    SendTelemetry();
    return INIT_SUCCEEDED;
 }
-
 void OnTimer(){ SendTelemetry(); }
-void OnTick(){} // no order execution in this EA
+void OnTick(){} // telemetry only: no order functions
 void OnDeinit(const int reason){ EventKillTimer(); }
