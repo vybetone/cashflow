@@ -363,6 +363,31 @@ class BrokerSafetyRegressionTest {
     }
 
     @Test
+    fun testExecuteTrade_serializesConcurrentDuplicateRequests() = testScope.runTest {
+        val successes = mutableListOf<Boolean>()
+        val messages = mutableListOf<String>()
+        repeat(2) {
+            brokerManager.executeTrade(
+                symbol = "XAU/USD", side = "BUY", entryPrice = 2650.0,
+                stopLoss = 2640.0, takeProfit = 2670.0, volume = 0.01
+            ) { success, message, _ ->
+                successes.add(success)
+                messages.add(message)
+            }
+        }
+        advanceUntilIdle()
+        assertEquals(1, successes.count { it })
+        assertEquals(1, successes.count { !it })
+        assertEquals(1, brokerManager.openPositions.value.count { it.symbol == "XAU/USD" && it.side == "BUY" })
+        assertTrue(messages.any { it.contains("Duplicate order detected") })
+    }
+
+    @Test
+    fun testBrokerManager_startsWithNoSamplePositions() {
+        assertTrue("New paper engine must not display fabricated positions", brokerManager.openPositions.value.isEmpty())
+    }
+
+    @Test
     fun testExecuteTrade_rejectsDuplicateOrderWithinCooldown() = testScope.runTest {
         var firstSuccess = false
         var secondSuccess = true
@@ -495,12 +520,18 @@ class BrokerSafetyRegressionTest {
         advanceUntilIdle()
         brokerManager.stopAllSimulation()
 
-        // Explicitly set unrealizedPnL on POS-91824 to -$50.00 (loss > $20.00 limit)
-        brokerManager.updatePositionPnLForTesting("POS-91824", -50.0)
+        var openedTicket = ""
+        brokerManager.executeTrade(
+            symbol = "EUR/USD", side = "BUY", entryPrice = 1.0850,
+            stopLoss = 1.0800, takeProfit = 1.0950, volume = 0.05
+        ) { ok, _, position -> if (ok) openedTicket = position?.ticketId.orEmpty() }
+        advanceUntilIdle()
+        assertTrue(openedTicket.isNotBlank())
+        brokerManager.updatePositionPnLForTesting(openedTicket, -50.0)
 
         var closeSuccess = false
         var closedPnl = 0.0
-        brokerManager.closePosition("POS-91824") { ok, pnl ->
+        brokerManager.closePosition(openedTicket) { ok, pnl ->
             closeSuccess = ok
             closedPnl = pnl
         }
@@ -516,18 +547,21 @@ class BrokerSafetyRegressionTest {
 
         // Verify subsequent trade is blocked
         var tradeBlocked = false
+        var blockMessage = ""
         brokerManager.executeTrade(
-            symbol = "EUR/USD",
+            symbol = "XAU/USD",
             side = "BUY",
-            entryPrice = 1.0850,
-            stopLoss = 1.0800,
-            takeProfit = 1.0950,
+            entryPrice = 2650.0,
+            stopLoss = 2640.0,
+            takeProfit = 2670.0,
             volume = 0.05
         ) { ok, msg, _ ->
             tradeBlocked = !ok
+            blockMessage = msg
         }
         advanceUntilIdle()
         assertTrue("Subsequent trade must be blocked by tripped circuit breaker", tradeBlocked)
+        assertTrue(blockMessage.contains("Daily-loss circuit breaker is active"))
         brokerManager.stopAllSimulation()
     }
 
@@ -550,12 +584,18 @@ class BrokerSafetyRegressionTest {
         advanceUntilIdle()
         brokerManager.stopAllSimulation()
 
-        // Set unrealizedPnL on POS-73910 to +35.00 (winning trade)
-        brokerManager.updatePositionPnLForTesting("POS-73910", 35.0)
+        var openedTicket = ""
+        brokerManager.executeTrade(
+            symbol = "GBP/USD", side = "BUY", entryPrice = 1.2500,
+            stopLoss = 1.2450, takeProfit = 1.2600, volume = 0.05
+        ) { ok, _, position -> if (ok) openedTicket = position?.ticketId.orEmpty() }
+        advanceUntilIdle()
+        assertTrue(openedTicket.isNotBlank())
+        brokerManager.updatePositionPnLForTesting(openedTicket, 35.0)
 
         var closeSuccess = false
         var closedPnl = 0.0
-        brokerManager.closePosition("POS-73910") { ok, pnl ->
+        brokerManager.closePosition(openedTicket) { ok, pnl ->
             closeSuccess = ok
             closedPnl = pnl
         }

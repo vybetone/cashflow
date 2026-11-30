@@ -1640,6 +1640,12 @@ private fun ManualOrderDialog(
                     color = Color(0xFF00E5FF)
                 )
 
+                Text(
+                    text = "SIMULATED PAPER ENGINE ONLY — orders are NOT sent to MT5, Exness, or any live broker.",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color(0xFFFFB74D)
+                )
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { side = "BUY" },
@@ -1721,7 +1727,7 @@ private fun ManualOrderDialog(
                     contentColor = Color.Black
                 )
             ) {
-                Text("Transmit Order", fontWeight = FontWeight.Bold)
+                Text("Execute Simulated Paper Order", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
