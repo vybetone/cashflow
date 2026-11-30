@@ -83,6 +83,8 @@ class BrokerConnectionManager(
         scope.launch {
             val connector = UniversalTradingConnectorRegistry.findByBrokerType(account.brokerType)
             if (connector == null || connector.implementationStatus != ConnectorImplementationStatus.AVAILABLE) {
+                heartbeatJob?.cancel()
+                _connectedAccount.value = null
                 _connectionStatus.value = "ERROR"
                 val err = UniversalTradingConnectorRegistry.unavailableMessage(account.brokerType)
                 addLog(account.brokerType, "CONNECT_REJECTED", err, false)
@@ -90,6 +92,8 @@ class BrokerConnectionManager(
                 return@launch
             }
             if (account.environment.equals("LIVE", ignoreCase = true)) {
+                heartbeatJob?.cancel()
+                _connectedAccount.value = null
                 _connectionStatus.value = "ERROR"
                 val err = "CashFlow Paper Engine is simulation-only and cannot connect in LIVE mode. Select DEMO."
                 addLog(account.brokerType, "CONNECT_REJECTED", err, false)
