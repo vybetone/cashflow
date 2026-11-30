@@ -41,7 +41,7 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
   const tokenId = sha256(token + BRIDGE_PEPPER.value());
   const tokenRef = db.collection("mt5BridgeTokens").doc(tokenId);
   const tokenSnap = await tokenRef.get();
-  if (!tokenSnap.exists || tokenSnap.data().revoked === true) return res.status(401).json({ error: "UNAUTHORIZED" };
+  if (!tokenSnap.exists || tokenSnap.data().revoked === true) return res.status(401).json({ error: "UNAUTHORIZED" });
 
   const b = req.body || {};
   const accountId = String(b.accountId || "").slice(0, 32);
