@@ -22,7 +22,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,13 +54,12 @@ fun UniversalQrScannerDialog(
     var permissionDenied by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var scanComplete by remember { mutableStateOf(false) }
+    var showCamera by remember { mutableStateOf(false) }
     var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPermission = granted
         permissionDenied = !granted
-    }
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
+        showCamera = granted
     }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val scanner = remember {
@@ -97,21 +95,36 @@ fun UniversalQrScannerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Universal QR Scanner")
-                Button(onClick = { imagePicker.launch("image/*") }, enabled = !scanComplete, modifier = Modifier.fillMaxWidth()) {
-                    Text("Choose screenshot / gallery image")
-                }
-            }
-        },
+        title = { Text("Universal QR Scanner") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Scan a QR code from a trading or financial platform. This identifies the provider only; it does not log in or connect automatically.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                if (hasCameraPermission && !scanComplete) {
+                Button(
+                    onClick = { imagePicker.launch("image/*") },
+                    enabled = !scanComplete,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Scan QR from screenshot / gallery")
+                }
+                Text(
+                    "For a QR code shown on this phone, take a screenshot and select it above.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (!showCamera && !scanComplete) {
+                    OutlinedButton(
+                        onClick = {
+                            if (hasCameraPermission) showCamera = true
+                            else permissionLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Use camera to scan another screen")
+                    }
+                }
+                if (showCamera && hasCameraPermission && !scanComplete) {
                     AndroidView(
                         modifier = Modifier.fillMaxWidth().height(300.dp),
                         factory = { viewContext ->
@@ -152,11 +165,9 @@ fun UniversalQrScannerDialog(
                             previewView
                         }
                     )
-                    Text("To scan a QR displayed on this phone, take a screenshot first, then choose it using the button above.", style = MaterialTheme.typography.bodySmall)
+                    Text("Point the camera at a QR code displayed on another device.", style = MaterialTheme.typography.bodySmall)
                 } else if (permissionDenied) {
-                    Text("Camera permission is required. Enable camera access in Android settings and try again.")
-                } else if (!hasCameraPermission) {
-                    Text("Waiting for camera permission…")
+                    Text("Camera permission was denied. Allow camera access in Android settings, then try again.")
                 }
                 cameraError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
