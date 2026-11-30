@@ -15,6 +15,12 @@ enum class BrokerType(val displayName: String, val website: String, val defaultS
     METATRADER_5("MetaTrader 5 (MT5)", "https://www.metatrader5.com", "MetaQuotes-Demo"),
     INTERACTIVE_BROKERS("Interactive Brokers", "https://www.interactivebrokers.com", "https://127.0.0.1:5000/v1/api"),
     OANDA("OANDA (v20)", "https://www.oanda.com", "https://api-fxpractice.oanda.com/v3"),
+    METATRADER_4("MetaTrader 4 (MT4)", "https://www.metatrader4.com", "Terminal Bridge (Not Implemented)"),
+    CTRADER("cTrader", "https://ctrader.com", "Open API (Not Implemented)"),
+    BINANCE("Binance", "https://www.binance.com", "Exchange API (Not Implemented)"),
+    COINBASE("Coinbase", "https://www.coinbase.com", "Exchange API (Not Implemented)"),
+    GENERIC_API("Generic API", "", "Custom Adapter (Not Implemented)"),
+    TRADINGVIEW("TradingView Alerts", "https://www.tradingview.com", "Signal-Only (Not Execution)"),
     PAPER_TRADING("CashFlow Paper Broker", "Built-in Virtual Engine", "Virtual In-Memory Sandbox")
 }
 
