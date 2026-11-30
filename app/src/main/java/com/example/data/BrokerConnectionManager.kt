@@ -81,6 +81,21 @@ class BrokerConnectionManager(
 
     fun connect(account: BrokerAccountEntity, onComplete: (Boolean, String) -> Unit) {
         scope.launch {
+            val connector = UniversalTradingConnectorRegistry.findByBrokerType(account.brokerType)
+            if (connector == null || connector.implementationStatus != ConnectorImplementationStatus.AVAILABLE) {
+                _connectionStatus.value = "ERROR"
+                val err = UniversalTradingConnectorRegistry.unavailableMessage(account.brokerType)
+                addLog(account.brokerType, "CONNECT_REJECTED", err, false)
+                onComplete(false, err)
+                return@launch
+            }
+            if (account.environment.equals("LIVE", ignoreCase = true)) {
+                _connectionStatus.value = "ERROR"
+                val err = "CashFlow Paper Engine is simulation-only and cannot connect in LIVE mode. Select DEMO."
+                addLog(account.brokerType, "CONNECT_REJECTED", err, false)
+                onComplete(false, err)
+                return@launch
+            }
             _connectionStatus.value = "CONNECTING"
             addLog(account.brokerType, "CONNECT", "Initiating handshake with ${account.brokerType} [${account.serverOrEndpoint}]...")
 
@@ -165,6 +180,15 @@ class BrokerConnectionManager(
 
             val brokerName = account?.brokerType ?: "PAPER_TRADING"
             val accountId = account?.accountId ?: "VIRTUAL-001"
+
+            // Native paper engine only. Planned connectors must never appear to execute
+            // by routing an external account's request into the local simulator.
+            if (account != null && account.brokerType != "PAPER_TRADING") {
+                val err = UniversalTradingConnectorRegistry.unavailableMessage(account.brokerType)
+                addLog(brokerName, "ORDER_REJECTED", err, false)
+                onComplete(false, err, null)
+                return@withLock
+            }
 
             // Circuit Breaker: Enforce daily loss limit
             if (account != null && account.dailyLossLimit > 0.0) {
