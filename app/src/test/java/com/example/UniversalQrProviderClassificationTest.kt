@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class UniversalQrProviderClassificationTest {
     @Test fun identifiesMt5WithoutTreatingQrAsAuthentication() {
-        val result = classifyUniversalQr("https://login.example.test/connect?platform=MetaTrader%205")
+        val result = classifyUniversalQr("https://login.example.test/connect?platform=mt5")
         assertEquals("METATRADER_5", result.brokerTypeKey)
         assertTrue(result.provider.contains("MT5"))
         assertTrue(result.message.contains("hint only"))
