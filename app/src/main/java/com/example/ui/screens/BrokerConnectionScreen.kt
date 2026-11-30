@@ -317,10 +317,11 @@ fun BrokerConnectionScreen(
                 },
                 confirmButton = {
                     Button(onClick = {
+                        prefillBrokerType = result.brokerTypeKey
                         scannedQrResult = null
                         accountToEdit = null
                         showAccountEditDialog = true
-                    }) { Text("Continue manually") }
+                    }) { Text("Continue to demo setup") }
                 },
                 dismissButton = {
                     OutlinedButton(onClick = { scannedQrResult = null }) { Text("Close") }
