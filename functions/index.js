@@ -41,12 +41,12 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
   const tokenId = sha256(token + BRIDGE_PEPPER.value());
   const tokenRef = db.collection("mt5BridgeTokens").doc(tokenId);
   const tokenSnap = await tokenRef.get();
-  if (!tokenSnap.exists || tokenSnap.data().revoked === true) return res.status(401).json({ error: "UNAUTHORIZED" };
+  if (!tokenSnap.exists || tokenSnap.data().revoked === true) return res.status(401).json({ error: "UNAUTHORIZED" });
 
   const b = req.body || {};
   const accountId = String(b.accountId || "").slice(0, 32);
   const server = String(b.server || "").slice(0, 100);
-  if (b.schema !== 1 || !accountId || !server || !["DEMO", "REAL", "CONTEST"].includes(b.reportedMode) === false)
+  if (b.schema !== 1 || !accountId || !server || !["DEMO", "REAL", "CONTEST"].includes(b.reportedMode))
     return res.status(400).json({ error: "INVALID_PAYLOAD" });
 
   // Fail closed: bridge tokens are demo-scoped and REAL-mode telemetry is rejected.
