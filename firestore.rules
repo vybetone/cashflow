@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Bridge tokens and telemetry are server-only. Admin SDK Cloud Functions bypass rules.
+    match /mt5BridgeTokens/{tokenId} {
+      allow read, write: if false;
+    }
+    match /mt5Telemetry/{telemetryId} {
+      allow read, write: if false;
+    }
+    // Do not change other collection permissions here; existing app rules may be added separately.
+  }
+}
