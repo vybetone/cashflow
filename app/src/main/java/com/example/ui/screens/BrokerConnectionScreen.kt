@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -559,7 +560,7 @@ private fun BrokersManagementContent(
                     color = Color.White
                 )
                 Text(
-                    text = "Official connections to Deriv, MT5, IBKR, OANDA & Sandbox",
+                    text = "Universal connector catalog — availability is listed below",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF90A4AE)
                 )
@@ -587,6 +588,22 @@ private fun BrokersManagementContent(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101520)), border = BorderStroke(1.dp, Color(0xFF263238))) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("UNIVERSAL CONNECTOR CATALOG", color = Color(0xFF00E5FF), fontWeight = FontWeight.Bold)
+                        com.example.data.UniversalTradingConnectorRegistry.descriptors.forEach { connector ->
+                            val label = when (connector.implementationStatus) {
+                                com.example.data.ConnectorImplementationStatus.AVAILABLE -> "AVAILABLE • PAPER ONLY"
+                                com.example.data.ConnectorImplementationStatus.PLANNED -> "PLANNED • NOT CONNECTED"
+                                com.example.data.ConnectorImplementationStatus.SIGNAL_ONLY -> "SIGNAL-ONLY"
+                            }
+                            Text("${connector.displayName} — $label", color = if (connector.implementationStatus == com.example.data.ConnectorImplementationStatus.AVAILABLE) Color(0xFF00E676) else Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                            Text(connector.connectionHint, color = Color(0xFF90A4AE), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
             items(allAccounts) { account ->
                 val isActive = activeAccount?.id == account.id && connectionStatus.startsWith("CONNECTED")
                 BrokerAccountCard(
@@ -1461,24 +1478,54 @@ private fun BrokerAccountEditDialog(
         if (account == null) {
             when (brokerType) {
                 "DERIV" -> {
-                    accountName = "Deriv Official Account"
+                    accountName = "Deriv API (Not Connected)"
                     serverOrUrl = "wss://ws.derivws.com/websockets/v3"
-                    if (accountId.isBlank()) accountId = "CR-194821"
+                    accountId = ""
+                }
+                "METATRADER_4" -> {
+                    accountName = "MT4 Bridge (Not Connected)"
+                    serverOrUrl = "Terminal bridge required"
+                    accountId = ""
                 }
                 "METATRADER_5" -> {
-                    accountName = "MetaTrader 5 Bridge"
-                    serverOrUrl = "MetaQuotes-Demo"
-                    if (accountId.isBlank()) accountId = "2094812"
+                    accountName = "MT5 Bridge (Not Connected)"
+                    serverOrUrl = "Terminal bridge required"
+                    accountId = ""
+                }
+                "CTRADER" -> {
+                    accountName = "cTrader API (Not Connected)"
+                    serverOrUrl = "cTrader Open API"
+                    accountId = ""
                 }
                 "INTERACTIVE_BROKERS" -> {
-                    accountName = "Interactive Brokers Web Gateway"
-                    serverOrUrl = "https://127.0.0.1:5000/v1/api"
-                    if (accountId.isBlank()) accountId = "U1849204"
+                    accountName = "IBKR API (Not Connected)"
+                    serverOrUrl = "IB Gateway/TWS API"
+                    accountId = ""
                 }
                 "OANDA" -> {
-                    accountName = "OANDA v20 Practice"
-                    serverOrUrl = "https://api-fxpractice.oanda.com/v3"
-                    if (accountId.isBlank()) accountId = "001-004-9843-001"
+                    accountName = "OANDA API (Not Connected)"
+                    serverOrUrl = "OANDA v20 API"
+                    accountId = ""
+                }
+                "BINANCE" -> {
+                    accountName = "Binance API (Not Connected)"
+                    serverOrUrl = "Binance API"
+                    accountId = ""
+                }
+                "COINBASE" -> {
+                    accountName = "Coinbase API (Not Connected)"
+                    serverOrUrl = "Coinbase API"
+                    accountId = ""
+                }
+                "GENERIC_API" -> {
+                    accountName = "Custom API (Not Connected)"
+                    serverOrUrl = "Set endpoint"
+                    accountId = ""
+                }
+                "TRADINGVIEW" -> {
+                    accountName = "TradingView Signal Relay"
+                    serverOrUrl = "Webhook relay (signal-only)"
+                    accountId = ""
                 }
                 "PAPER_TRADING" -> {
                     accountName = "CashFlow Virtual Paper Sandbox"
@@ -1501,17 +1548,23 @@ private fun BrokerAccountEditDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Select Broker Platform:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF90A4AE))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("DERIV", "METATRADER_5", "INTERACTIVE_BROKERS", "OANDA").forEach { type ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    items(listOf("PAPER_TRADING", "DERIV", "METATRADER_4", "METATRADER_5", "CTRADER", "OANDA", "INTERACTIVE_BROKERS", "BINANCE", "COINBASE", "GENERIC_API", "TRADINGVIEW")) { type ->
                         FilterChip(
                             selected = brokerType == type,
                             onClick = { brokerType = type },
                             label = { Text(when (type) {
+                                "PAPER_TRADING" -> "Paper"
                                 "DERIV" -> "Deriv"
+                                "METATRADER_4" -> "MT4"
                                 "METATRADER_5" -> "MT5"
+                                "CTRADER" -> "cTrader"
                                 "INTERACTIVE_BROKERS" -> "IBKR"
-                                "OANDA" -> "OANDA"
-                                else -> type
+                                "BINANCE" -> "Binance"
+                                "COINBASE" -> "Coinbase"
+                                "GENERIC_API" -> "Custom API"
+                                "TRADINGVIEW" -> "TV Alerts"
+                                else -> "OANDA"
                             }, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = greenColor.copy(alpha = 0.2f),
