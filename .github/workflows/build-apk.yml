@@ -93,7 +93,22 @@ jobs:
                   print(f'::error::Existing {target_path} is invalid JSON: {e}', file=sys.stderr)
                   sys.exit(1)
           else:
-              print('::error::Missing required Firebase configuration! The GitHub Actions repository secret \"GOOGLE_SERVICES_JSON\" is not set and app/google-services.json does not exist. Action required: Go to GitHub repository Settings > Secrets and variables > Actions > New repository secret, name it \"GOOGLE_SERVICES_JSON\", and paste the complete contents of google-services.json for package \"' + expected_pkg + '\".', file=sys.stderr)
+              # CI may build/test without Firebase secrets. This placeholder is for compilation only.
+              placeholder = {
+                  "project_info": {"project_number": "000000000000", "project_id": "cashflow-ci-placeholder", "storage_bucket": "cashflow-ci-placeholder.appspot.com"},
+                  "client": [{
+                      "client_info": {
+                          "mobilesdk_app_id": "1:000000000000:android:ci-placeholder",
+                          "android_client_info": {"package_name": expected_pkg}
+                      },
+                      "api_key": [{"current_key": "ci-placeholder-not-a-real-api-key"}],
+                      "services": {"appinvite_service": {"other_platform_oauth_client": []}}
+                  }],
+                  "configuration_version": "1"
+              }
+              with open(target_path, 'w', encoding='utf-8') as f:
+                  json.dump(placeholder, f, indent=2)
+              print('::warning::GOOGLE_SERVICES_JSON missing. Generated CI placeholder config; Firebase-backed features will not work in this APK.')
               sys.exit(1)
           "
 
