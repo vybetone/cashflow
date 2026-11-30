@@ -193,7 +193,7 @@ fun UniversalQrScannerDialog(
  */
 fun classifyUniversalQr(rawValue: String): UniversalQrScanResult {
     val trimmed = rawValue.trim()
-    val lower = trimmed.lowercase()
+    val lower = Uri.decode(trimmed).lowercase()
     val host = runCatching { Uri.parse(trimmed).host?.lowercase().orEmpty() }.getOrDefault("")
     val haystack = "$host $lower"
 
