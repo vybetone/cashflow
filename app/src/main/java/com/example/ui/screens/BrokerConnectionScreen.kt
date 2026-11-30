@@ -109,6 +109,8 @@ fun BrokerConnectionScreen(
     var showAccountEditDialog by remember { mutableStateOf(false) }
     var accountToEdit by remember { mutableStateOf<BrokerAccountEntity?>(null) }
     var showNewOrderDialog by remember { mutableStateOf(false) }
+    var showUniversalQrScanner by remember { mutableStateOf(false) }
+    var scannedQrResult by remember { mutableStateOf<UniversalQrScanResult?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -241,6 +243,7 @@ fun BrokerConnectionScreen(
                             accountToEdit = null
                             showAccountEditDialog = true
                         },
+                        onScanQr = { showUniversalQrScanner = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -286,6 +289,41 @@ fun BrokerConnectionScreen(
         )
 
         // Dialog for Adding or Editing Broker Connection
+        if (showUniversalQrScanner) {
+            UniversalQrScannerDialog(
+                onDismiss = { showUniversalQrScanner = false },
+                onQrScanned = { result ->
+                    scannedQrResult = result
+                    showUniversalQrScanner = false
+                }
+            )
+        }
+
+        scannedQrResult?.let { result ->
+            AlertDialog(
+                onDismissRequest = { scannedQrResult = null },
+                title = { Text("QR scan result") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Provider: ${result.provider}", fontWeight = FontWeight.Bold)
+                        Text("QR type: ${result.kind}")
+                        Text(result.message)
+                        Text("No credentials were saved and no account was connected.", color = Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        scannedQrResult = null
+                        accountToEdit = null
+                        showAccountEditDialog = true
+                    }) { Text("Continue manually") }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { scannedQrResult = null }) { Text("Close") }
+                }
+            )
+        }
+
         if (showAccountEditDialog) {
             BrokerAccountEditDialog(
                 account = accountToEdit,
@@ -545,6 +583,7 @@ private fun BrokersManagementContent(
     onEdit: (BrokerAccountEntity) -> Unit,
     onDelete: (BrokerAccountEntity) -> Unit,
     onAddNew: () -> Unit,
+    onScanQr: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -566,6 +605,14 @@ private fun BrokersManagementContent(
                 )
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onScanQr,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("scan_universal_qr_button")
+            ) {
+                Text("Scan QR", fontWeight = FontWeight.Bold)
+            }
             Button(
                 onClick = onAddNew,
                 colors = ButtonDefaults.buttonColors(
@@ -579,6 +626,7 @@ private fun BrokersManagementContent(
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Add Account", fontWeight = FontWeight.Bold)
+            }
             }
         }
 

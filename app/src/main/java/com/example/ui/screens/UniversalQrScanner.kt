@@ -1,0 +1,180 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.barcode.Barcode
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executors
+
+/** Scan-only QR reader: it never authenticates, saves credentials, or creates a broker link. */
+data class UniversalQrScanResult(val provider: String, val kind: String, val message: String)
+
+@Composable
+fun UniversalQrScannerDialog(
+    onDismiss: () -> Unit,
+    onQrScanned: (UniversalQrScanResult) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasCameraPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var permissionDenied by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var scanComplete by remember { mutableStateOf(false) }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasCameraPermission = granted
+        permissionDenied = !granted
+    }
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val scanner = remember {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { boundCameraProvider?.unbindAll() }
+            scanner.close()
+            cameraExecutor.shutdown()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Universal QR Scanner") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Scan a QR code from a trading or financial platform. This identifies the provider only; it does not log in or connect automatically.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (hasCameraPermission && !scanComplete) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        factory = { viewContext ->
+                            val previewView = PreviewView(viewContext).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+                            val future = ProcessCameraProvider.getInstance(viewContext)
+                            future.addListener({
+                                try {
+                                    val provider = future.get()
+                                    boundCameraProvider = provider
+                                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                                    val analysis = ImageAnalysis.Builder()
+                                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                        .build()
+                                    analysis.setAnalyzer(cameraExecutor) { proxy ->
+                                        val mediaImage = proxy.image
+                                        if (mediaImage == null || scanComplete) {
+                                            proxy.close()
+                                        } else {
+                                            val input = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
+                                            scanner.process(input)
+                                                .addOnSuccessListener { barcodes ->
+                                                    val raw = barcodes.firstOrNull { it.format == Barcode.FORMAT_QR_CODE }?.rawValue
+                                                    if (!raw.isNullOrBlank() && !scanComplete) {
+                                                        scanComplete = true
+                                                        onQrScanned(classifyUniversalQr(raw))
+                                                    }
+                                                }
+                                                .addOnFailureListener { cameraError = "Could not read this QR code. Try again." }
+                                                .addOnCompleteListener { proxy.close() }
+                                        }
+                                    }
+                                    provider.unbindAll()
+                                    provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                                } catch (e: Exception) {
+                                    cameraError = "Camera could not start: ${e.localizedMessage ?: "unknown error"}"
+                                }
+                            }, ContextCompat.getMainExecutor(viewContext))
+                            previewView
+                        }
+                    )
+                    Text("Align the QR code inside the camera view.", style = MaterialTheme.typography.bodySmall)
+                } else if (permissionDenied) {
+                    Text("Camera permission is required. Enable camera access in Android settings and try again.")
+                } else if (!hasCameraPermission) {
+                    Text("Waiting for camera permission…")
+                }
+                cameraError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            OutlinedButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Close") }
+        },
+        dismissButton = {
+            if (permissionDenied) Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) { Text("Try again") }
+        }
+    )
+}
+
+/** Provider labels are heuristic only; QR content is never treated as trusted credentials. */
+fun classifyUniversalQr(rawValue: String): UniversalQrScanResult {
+    val trimmed = rawValue.trim()
+    val lower = trimmed.lowercase()
+    val host = runCatching { Uri.parse(trimmed).host?.lowercase().orEmpty() }.getOrDefault("")
+    val haystack = "$host $lower"
+    val provider = when {
+        "deriv" in haystack || "binary.com" in haystack -> "Deriv"
+        "exness" in haystack -> "Exness"
+        "metatrader" in haystack || "metaquotes" in haystack || "mt5" in haystack || "mt4" in haystack -> "MetaTrader (MT4/MT5)"
+        "ctrader" in haystack || "spotware" in haystack -> "cTrader"
+        "oanda" in haystack -> "OANDA"
+        "binance" in haystack -> "Binance"
+        "coinbase" in haystack -> "Coinbase"
+        "interactivebrokers" in haystack || "ibkr" in haystack -> "Interactive Brokers"
+        "tradingview" in haystack -> "TradingView"
+        else -> "Unknown / Custom provider"
+    }
+    val kind = when {
+        trimmed.startsWith("https://", true) || trimmed.startsWith("http://", true) -> "Web link / provider handoff"
+        lower.startsWith("otpauth://") -> "Authenticator QR (not a broker connection)"
+        lower.startsWith("wc:") -> "WalletConnect request (requires wallet-specific approval)"
+        lower.startsWith("data:") -> "Encoded data payload"
+        else -> "Text or provider-specific payload"
+    }
+    val message = when {
+        provider == "Unknown / Custom provider" -> "Provider not recognised. Do not enter secrets into an unverified page."
+        provider == "TradingView" -> "TradingView QR codes are platform references; they do not establish broker authentication."
+        lower.startsWith("otpauth://") -> "This appears to be an authenticator setup QR, not a trading-account connector."
+        else -> "Provider recognised from QR content only. A verified connector and explicit authentication are still required."
+    }
+    return UniversalQrScanResult(provider, kind, message)
+}
