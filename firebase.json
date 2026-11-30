@@ -1,0 +1,10 @@
+{
+  "functions": {
+    "source": "functions",
+    "runtime": "nodejs20",
+    "codebase": "mt5Telemetry"
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}
