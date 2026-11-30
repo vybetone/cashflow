@@ -46,7 +46,7 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
   const b = req.body || {};
   const accountId = String(b.accountId || "").slice(0, 32);
   const server = String(b.server || "").slice(0, 100);
-  if (b.schema !== 1 || !accountId || !server || !["DEMO", "REAL", "CONTEST"].includes(b.reportedMode) === false)
+  if (b.schema !== 1 || !accountId || !server || !["DEMO", "REAL", "CONTEST"].includes(b.reportedMode))
     return res.status(400).json({ error: "INVALID_PAYLOAD" });
 
   // Fail closed: bridge tokens are demo-scoped and REAL-mode telemetry is rejected.
