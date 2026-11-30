@@ -111,6 +111,7 @@ fun BrokerConnectionScreen(
     var showNewOrderDialog by remember { mutableStateOf(false) }
     var showUniversalQrScanner by remember { mutableStateOf(false) }
     var scannedQrResult by remember { mutableStateOf<UniversalQrScanResult?>(null) }
+    var prefillBrokerType by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -307,8 +308,11 @@ fun BrokerConnectionScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Provider: ${result.provider}", fontWeight = FontWeight.Bold)
                         Text("QR type: ${result.kind}")
+                        result.brokerTypeKey?.let { key ->
+                            Text("Suggested account type: $key", color = Color(0xFF00E5FF))
+                        }
                         Text(result.message)
-                        Text("No credentials were saved and no account was connected.", color = Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                        Text("Demo-first setup: this scan did not authenticate, save credentials, or connect an account. Live trading is not enabled by QR scanning.", color = Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {
@@ -327,10 +331,12 @@ fun BrokerConnectionScreen(
         if (showAccountEditDialog) {
             BrokerAccountEditDialog(
                 account = accountToEdit,
-                onDismiss = { showAccountEditDialog = false },
+                initialBrokerType = prefillBrokerType,
+                onDismiss = { showAccountEditDialog = false; prefillBrokerType = null },
                 onSave = { updated ->
                     viewModel.saveBrokerAccount(updated)
                     showAccountEditDialog = false
+                    prefillBrokerType = null
                 }
             )
         }
@@ -1508,10 +1514,11 @@ private fun AuditLogsContent(
 @Composable
 private fun BrokerAccountEditDialog(
     account: BrokerAccountEntity?,
+    initialBrokerType: String? = null,
     onDismiss: () -> Unit,
     onSave: (BrokerAccountEntity) -> Unit
 ) {
-    var brokerType by remember { mutableStateOf(account?.brokerType ?: "PAPER_TRADING") }
+    var brokerType by remember { mutableStateOf(account?.brokerType ?: initialBrokerType ?: "PAPER_TRADING") }
     var accountName by remember { mutableStateOf(account?.accountName ?: "") }
     var accountId by remember { mutableStateOf(account?.accountId ?: "") }
     var tokenOrPass by remember { mutableStateOf(account?.apiTokenOrPassword ?: "") }
