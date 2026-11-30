@@ -109,7 +109,6 @@ jobs:
               with open(target_path, 'w', encoding='utf-8') as f:
                   json.dump(placeholder, f, indent=2)
               print('::warning::GOOGLE_SERVICES_JSON missing. Generated CI placeholder config; Firebase-backed features will not work in this APK.')
-              sys.exit(1)
           "
 
       - name: Restore or Generate Debug Keystore
