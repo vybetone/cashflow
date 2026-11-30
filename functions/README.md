@@ -6,7 +6,7 @@ This function is **telemetry-only**. It never sends or executes orders. EA-repor
 1. Create/enable Firebase project Firestore and Functions.
 2. Install Firebase CLI; run `firebase init functions` in repo root and select JavaScript/Node 20. Preserve the existing project configuration; do not overwrite unrelated files.
 3. Set pepper: `firebase functions:secrets:set CF_BRIDGE_PEPPER` with a random secret of at least 32 bytes.
-4. Generate a unique bridge token (32+ random bytes). Store only the token's SHA-256 hash with pepper in Firestore document ID under `mt5BridgeTokens`. Example document fields: `environment: "DEMO"`, `revoked: false`, `accountId: "4169245"`, `server: "Tradeview-Demo"`, `lastAt: 0`. The hash ID is `sha256(token + pepper)`; raw token is entered only in EA inputs. Never commit the raw token.
+4. In the `functions` folder, run `CF_BRIDGE_PEPPER=<same-secret> node provision-demo-token.js 4169245 Tradeview-Demo`. The helper prints a one-time token and Firestore document payload. Manually create the `mt5BridgeTokens` document using the exact `firestoreDocumentId` and displayed fields. It does not upload or save the raw token. Keep the bearer token private; never commit or screenshot it. Replace the account/server arguments with the exact values shown in MT5.
 5. Deploy: `firebase deploy --only functions:mt5Telemetry`.
 6. Firebase Functions URL is the EA's CF_ENDPOINT. In MT5, Tools → Options → Expert Advisors → Allow WebRequest for listed URL; add the HTTPS function host only.
 
