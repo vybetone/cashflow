@@ -26,3 +26,10 @@ See `functions/README.md` for Firebase provisioning and `mt5-bridge/CashFlowTele
 - Confirm account mismatch/server mismatch rejection and rate limiting.
 - Never use live account credentials or enable trading permissions for this EA.
 - No execution capability in this release; do not infer that account data is verified just because telemetry arrives.
+
+
+## Android client
+A read-only HTTPS GET route now returns the scoped demo telemetry for a separate mobile token with `permissions: ["read"]`. The mobile client encrypts its endpoint/token locally with Android Keystore AES-GCM and displays account telemetry separately from the broker execution connector state. The read route always returns `executionEnabled: false`.
+
+## Android-only operation boundary
+The phone is the only required user interface, but the MT5 data source still requires a running desktop MT5 terminal. For a no-PC user workflow, that terminal plus the read-only EA must run on a Windows VPS/cloud desktop. The Android app cannot host the MQL5 terminal runtime. VPS provisioning, Firebase deployment, and broker sign-in are external setup steps and are not completed by this source change.

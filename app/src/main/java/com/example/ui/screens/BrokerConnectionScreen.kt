@@ -87,6 +87,7 @@ import com.example.data.BrokerPosition
 import com.example.data.MarketCategory
 import com.example.data.MarketUniverse
 import com.example.ui.CashFlowViewModel
+import com.example.ui.screens.AndroidMt5CloudBridgeCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -228,8 +229,12 @@ fun BrokerConnectionScreen(
             // Main Tab Content
             when (selectedSectionTab) {
                 0 -> {
-                    // Broker Profiles Section
-                    BrokersManagementContent(
+                    // Read-only mobile telemetry card is separate from the execution connector state.
+                    Column(modifier = Modifier.weight(1f)) {
+                        AndroidMt5CloudBridgeCard(modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        // Broker Profiles Section
+                        BrokersManagementContent(
                         allAccounts = allAccounts,
                         activeAccount = activeAccount,
                         connectionStatus = connectionStatus,
@@ -246,7 +251,8 @@ fun BrokerConnectionScreen(
                         },
                         onScanQr = { showUniversalQrScanner = true },
                         modifier = Modifier.weight(1f)
-                    )
+                        )
+                    }
                 }
                 1 -> {
                     // Open Positions Section
@@ -1522,10 +1528,10 @@ private fun BrokerAccountEditDialog(
     var brokerType by remember { mutableStateOf(account?.brokerType ?: initialBrokerType ?: "PAPER_TRADING") }
     var accountName by remember { mutableStateOf(account?.accountName ?: "") }
     var accountId by remember { mutableStateOf(account?.accountId ?: "") }
-    var tokenOrPass by remember { mutableStateOf(account?.apiTokenOrPassword ?: "") }
     var serverOrUrl by remember { mutableStateOf(account?.serverOrEndpoint ?: "") }
     var env by remember { mutableStateOf(account?.environment ?: "DEMO") }
-    var balance by remember { mutableStateOf((account?.balance ?: 10000.0).toString()) }
+    var balance by remember { mutableStateOf((account?.balance ?: 100000.0).toString()) }
+    var validationMessage by remember { mutableStateOf<String?>(null) }
 
     val greenColor = Color(0xFF00E676)
 
@@ -1646,12 +1652,16 @@ private fun BrokerAccountEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
-                    value = tokenOrPass,
-                    onValueChange = { tokenOrPass = it },
-                    label = { Text("API Token / Password / Secret") },
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = greenColor, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    "Credential storage is disabled until encrypted vault support and a verified provider adapter are available. Do not enter or paste broker passwords, API tokens, session cookies, or one-time codes here.",
+                    color = Color(0xFFFFB74D),
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Text(
+                    if (brokerType == "PAPER_TRADING") "Paper account: local simulation only." else "Provider profile only: saving this profile does not authenticate or connect the broker.",
+                    color = Color(0xFF90A4AE),
+                    style = MaterialTheme.typography.bodySmall
                 )
 
                 OutlinedTextField(
@@ -1661,6 +1671,7 @@ private fun BrokerAccountEditDialog(
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = greenColor, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
                     modifier = Modifier.fillMaxWidth()
                 )
+                validationMessage?.let { Text(it, color = Color(0xFFFF5252), style = MaterialTheme.typography.bodySmall) }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -1673,7 +1684,7 @@ private fun BrokerAccountEditDialog(
                     FilterChip(
                         selected = env == "LIVE",
                         onClick = { env = "LIVE" },
-                        label = { Text("SIMULATED PAPER SANDBOX") },
+                        label = { Text("LIVE (NOT ENABLED)") },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF00E5FF).copy(alpha = 0.2f), selectedLabelColor = Color(0xFF00E5FF)),
                         modifier = Modifier.weight(1f)
                     )
@@ -1683,17 +1694,32 @@ private fun BrokerAccountEditDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val normalizedAccountId = if (brokerType == "PAPER_TRADING") accountId.ifBlank { "VIRTUAL-001" }.trim() else accountId.trim()
+                    val normalizedBalance = if (brokerType == "PAPER_TRADING") balance.toDoubleOrNull() ?: 100000.0 else 0.0
+                    if (brokerType != "PAPER_TRADING" && normalizedAccountId.isBlank()) {
+                        validationMessage = "Enter the real broker account/login ID. No placeholder account will be created."
+                        return@Button
+                    }
+                    if (brokerType != "PAPER_TRADING" && serverOrUrl.isBlank()) {
+                        validationMessage = "Enter the provider server or endpoint before saving this profile."
+                        return@Button
+                    }
+                    if (normalizedBalance < 0.0 || !normalizedBalance.isFinite()) {
+                        validationMessage = "Balance must be a valid non-negative number."
+                        return@Button
+                    }
+                    validationMessage = null
                     val entity = BrokerAccountEntity(
                         id = account?.id ?: 0,
                         brokerType = brokerType,
                         accountName = accountName.ifBlank { "$brokerType Account" },
-                        accountId = accountId.ifBlank { "DEMO-001" },
-                        apiTokenOrPassword = tokenOrPass.ifBlank { "TOKEN_SANDBOX" },
-                        serverOrEndpoint = serverOrUrl.ifBlank { "default-server" },
+                        accountId = normalizedAccountId,
+                        apiTokenOrPassword = "",
+                        serverOrEndpoint = serverOrUrl.trim(),
                         environment = env,
-                        balance = balance.toDoubleOrNull() ?: 10000.0,
-                        equity = balance.toDoubleOrNull() ?: 10000.0,
-                        freeMargin = balance.toDoubleOrNull() ?: 10000.0,
+                        balance = normalizedBalance,
+                        equity = normalizedBalance,
+                        freeMargin = normalizedBalance,
                         isConnected = account?.isConnected ?: false,
                         dailyLossLimit = account?.dailyLossLimit ?: 500.0,
                         dailyRealizedLoss = account?.dailyRealizedLoss ?: 0.0,

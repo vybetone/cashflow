@@ -15,6 +15,7 @@ console.log(JSON.stringify({
   firestoreDocumentId: tokenId,
   firestoreDocument: {
     environment: "DEMO",
+    permissions: ["ingest"],
     revoked: false,
     accountId: String(accountId),
     server: String(server),
