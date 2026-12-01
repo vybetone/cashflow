@@ -33,3 +33,39 @@ test("scope guard fails closed for unimplemented and live providers", () => {
     executionEnabled: false
   });
 });
+
+
+test("ingest authorization requires exact demo, permission, account and server scope", () => {
+  const token = {
+    environment: "DEMO",
+    permissions: ["ingest"],
+    accountId: "4169245",
+    server: "Tradeview-Demo"
+  };
+  const payload = { accountId: "4169245", server: "Tradeview-Demo", reportedMode: "DEMO" };
+  assert.equal(bridge.isDemoIngestAuthorized(token, payload), true);
+  assert.equal(bridge.isDemoIngestAuthorized({ ...token, permissions: ["read"] }, payload), false);
+  assert.equal(bridge.isDemoIngestAuthorized({ ...token, permissions: undefined }, payload), false);
+  assert.equal(bridge.isDemoIngestAuthorized({ ...token, environment: "LIVE" }, payload), false);
+  assert.equal(bridge.isDemoIngestAuthorized(token, { ...payload, reportedMode: "REAL" }), false);
+  assert.equal(bridge.isDemoIngestAuthorized({ ...token, accountId: "" }, payload), false);
+  assert.equal(bridge.isDemoIngestAuthorized({ ...token, accountId: "999" }, payload), false);
+  assert.equal(bridge.isDemoIngestAuthorized({ ...token, server: "Other-Demo" }, payload), false);
+});
+
+test("position sanitizer tolerates null and malformed items without inventing numeric values", () => {
+  const positions = bridge.sanitizePositions([
+    null,
+    "not-an-object",
+    { ticket: 123, symbol: "EURUSD", side: "BUY", volume: 0.1, profit: 4.5 },
+    { symbol: "GBPUSD", side: "SHORT", volume: "0.5", profit: "12" }
+  ]);
+  assert.equal(positions.length, 4);
+  assert.equal(positions[0].side, "UNKNOWN");
+  assert.equal(positions[2].ticket, "123");
+  assert.equal(positions[2].volume, 0.1);
+  assert.equal(positions[3].side, "UNKNOWN");
+  assert.equal(positions[3].volume, null);
+  assert.equal(positions[3].profit, null);
+  assert.equal(bridge.sanitizePositions(new Array(150).fill({})).length, 100);
+});
