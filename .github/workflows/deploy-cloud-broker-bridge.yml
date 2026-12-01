@@ -36,7 +36,7 @@ jobs:
 
       - name: Install Functions dependencies
         working-directory: functions
-        run: npm ci
+        run: npm install
 
       - name: Run broker bridge tests
         working-directory: functions
