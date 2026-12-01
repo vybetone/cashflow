@@ -2,7 +2,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
-const { listProviders } = require("./universal-bridge");
+const { listProviders, safeNumber: safeNum, sanitizePositions, isDemoIngestAuthorized } = require("./universal-bridge");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -23,27 +23,6 @@ exports.universalBrokerCapabilities = onRequest({ region: "us-central1", timeout
 function sha256(s) {
   return crypto.createHash("sha256").update(s).digest("hex");
 }
-function safeNum(x) {
-  return typeof x === "number" && Number.isFinite(x);
-}
-function sanitizePositions(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 100).map(p => {
-    const position = p && typeof p === "object" && !Array.isArray(p) ? p : {};
-    return {
-      ticket: String(position.ticket || "").slice(0, 32),
-      symbol: String(position.symbol || "").slice(0, 32),
-      side: ["BUY", "SELL"].includes(position.side) ? position.side : "UNKNOWN",
-      volume: safeNum(position.volume) ? position.volume : null,
-      openPrice: safeNum(position.openPrice) ? position.openPrice : null,
-      currentPrice: safeNum(position.currentPrice) ? position.currentPrice : null,
-      sl: safeNum(position.sl) ? position.sl : null,
-      tp: safeNum(position.tp) ? position.tp : null,
-      profit: safeNum(position.profit) ? position.profit : null
-    };
-  });
-}
-
 exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPER], timeoutSeconds: 10, memory: "256MiB" }, async (req, res) => {
   res.set("Cache-Control", "no-store");
   res.set("X-Content-Type-Options", "nosniff");
@@ -116,6 +95,8 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
     return res.status(403).json({ error: "ACCOUNT_MISMATCH" });
   if (!tokenData.server || tokenData.server !== server)
     return res.status(403).json({ error: "SERVER_MISMATCH" });
+  if (!isDemoIngestAuthorized(tokenData, { accountId, server, reportedMode: b.reportedMode }))
+    return res.status(403).json({ error: "INGEST_SCOPE_INVALID" });
 
   const now = Date.now();
   const parsedLastAt = Number(tokenData.lastAt || 0);
