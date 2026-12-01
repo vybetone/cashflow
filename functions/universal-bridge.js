@@ -66,6 +66,42 @@ function canReadTelemetry(providerId, environment) {
   );
 }
 
+function safeNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function sanitizePositions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 100).map(item => {
+    const p = item && typeof item === "object" && !Array.isArray(item) ? item : {};
+    return {
+      ticket: String(p.ticket || "").slice(0, 32),
+      symbol: String(p.symbol || "").slice(0, 32),
+      side: ["BUY", "SELL"].includes(p.side) ? p.side : "UNKNOWN",
+      volume: safeNumber(p.volume) ? p.volume : null,
+      openPrice: safeNumber(p.openPrice) ? p.openPrice : null,
+      currentPrice: safeNumber(p.currentPrice) ? p.currentPrice : null,
+      sl: safeNumber(p.sl) ? p.sl : null,
+      tp: safeNumber(p.tp) ? p.tp : null,
+      profit: safeNumber(p.profit) ? p.profit : null
+    };
+  });
+}
+
+function isDemoIngestAuthorized(tokenData, payload) {
+  if (!tokenData || !payload || typeof tokenData !== "object" || typeof payload !== "object") return false;
+  return tokenData.environment === "DEMO" &&
+    Array.isArray(tokenData.permissions) &&
+    tokenData.permissions.includes("ingest") &&
+    typeof tokenData.accountId === "string" &&
+    tokenData.accountId.length > 0 &&
+    tokenData.accountId === String(payload.accountId || "") &&
+    typeof tokenData.server === "string" &&
+    tokenData.server.length > 0 &&
+    tokenData.server === String(payload.server || "") &&
+    payload.reportedMode === "DEMO";
+}
+
 function assertReadOnlyDemoScope(providerId, environment) {
   if (!getProvider(providerId)) {
     const error = new Error("UNSUPPORTED_PROVIDER");
@@ -85,5 +121,8 @@ module.exports = {
   getProvider,
   listProviders,
   canReadTelemetry,
+  safeNumber,
+  sanitizePositions,
+  isDemoIngestAuthorized,
   assertReadOnlyDemoScope
 };
