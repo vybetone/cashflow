@@ -149,7 +149,9 @@ private object Mt5CloudReader {
                 receivedAt = json.optLong("receivedAtEpochMs", 0L).takeIf { it > 0L }
                     ?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(it)) }
                     ?: "Timestamp unavailable",
-                ageSeconds = json.optInt("ageSeconds", -1).takeIf { it >= 0 },
+                ageSeconds = json.opt("ageSeconds")?.let { value ->
+                    if (value == JSONObject.NULL) null else (value as? Number)?.toInt()
+                },
                 isStale = json.optBoolean("isStale", true),
                 verification = json.optString("demoVerification", "UNVERIFIED")
             )
