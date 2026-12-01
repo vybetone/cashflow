@@ -87,6 +87,7 @@ import com.example.data.BrokerPosition
 import com.example.data.MarketCategory
 import com.example.data.MarketUniverse
 import com.example.ui.CashFlowViewModel
+import com.example.ui.screens.AndroidMt5CloudBridgeCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -228,8 +229,12 @@ fun BrokerConnectionScreen(
             // Main Tab Content
             when (selectedSectionTab) {
                 0 -> {
-                    // Broker Profiles Section
-                    BrokersManagementContent(
+                    // Read-only mobile telemetry card is separate from the execution connector state.
+                    Column(modifier = Modifier.weight(1f)) {
+                        AndroidMt5CloudBridgeCard(modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        // Broker Profiles Section
+                        BrokersManagementContent(
                         allAccounts = allAccounts,
                         activeAccount = activeAccount,
                         connectionStatus = connectionStatus,
@@ -246,7 +251,8 @@ fun BrokerConnectionScreen(
                         },
                         onScanQr = { showUniversalQrScanner = true },
                         modifier = Modifier.weight(1f)
-                    )
+                        )
+                    }
                 }
                 1 -> {
                     // Open Positions Section
