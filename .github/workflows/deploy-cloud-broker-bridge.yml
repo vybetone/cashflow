@@ -20,8 +20,6 @@ jobs:
           node-version: "20"
 
       - name: Verify required deployment secret
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASHFLOW }}
         run: |
           if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
             echo "::error::Add FIREBASE_SERVICE_ACCOUNT_CASHFLOW in GitHub Actions secrets before deployment."
