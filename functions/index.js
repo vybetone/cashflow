@@ -31,8 +31,42 @@ function sanitizePositions(raw) {
 exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPER], timeoutSeconds: 10, memory: "256MiB" }, async (req, res) => {
   res.set("Cache-Control", "no-store");
   res.set("X-Content-Type-Options", "nosniff");
-  if (req.method !== "POST") return res.status(405).json({ error: "POST_ONLY" });
   const auth = String(req.get("authorization") || "");
+  if (req.method === "GET") {
+    if (!auth.startsWith("Bearer ")) return res.status(401).json({ error: "UNAUTHORIZED" });
+    const readToken = auth.slice(7).trim();
+    if (readToken.length < 32 || readToken.length > 256) return res.status(401).json({ error: "UNAUTHORIZED" });
+    const readTokenId = sha256(readToken + BRIDGE_PEPPER.value());
+    const readTokenRef = db.collection("mt5BridgeTokens").doc(readTokenId);
+    const readTokenSnap = await readTokenRef.get();
+    if (!readTokenSnap.exists || readTokenSnap.data().revoked === true || !Array.isArray(readTokenSnap.data().permissions) || !readTokenSnap.data().permissions.includes("read")) {
+      return res.status(403).json({ error: "READ_ACCESS_DENIED" });
+    }
+    const tokenData = readTokenSnap.data();
+    if (tokenData.environment !== "DEMO" || !tokenData.accountId || !tokenData.server) return res.status(403).json({ error: "DEMO_SCOPE_REQUIRED" });
+    const docId = sha256(String(tokenData.accountId) + "|" + String(tokenData.server)).slice(0, 40);
+    const telemetrySnap = await db.collection("mt5Telemetry").doc(docId).get();
+    if (!telemetrySnap.exists) return res.status(404).json({ error: "NO_TELEMETRY_YET" });
+    const data = telemetrySnap.data();
+    return res.status(200).json({
+      ok: true,
+      accountId: data.accountId,
+      server: data.server,
+      company: data.company,
+      reportedMode: data.reportedMode,
+      currency: data.currency,
+      balance: data.balance,
+      equity: data.equity,
+      margin: data.margin,
+      freeMargin: data.freeMargin,
+      marginLevel: data.marginLevel,
+      positions: data.positions,
+      receivedAt: data.receivedAt,
+      demoVerification: data.demoVerification,
+      executionEnabled: false
+    });
+  }
+  if (req.method !== "POST") return res.status(405).json({ error: "METHOD_NOT_ALLOWED" });
   if (!auth.startsWith("Bearer ")) return res.status(401).json({ error: "UNAUTHORIZED" });
   const token = auth.slice(7).trim();
   if (token.length < 32 || token.length > 256) return res.status(401).json({ error: "UNAUTHORIZED" });
