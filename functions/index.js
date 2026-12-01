@@ -28,17 +28,20 @@ function safeNum(x) {
 }
 function sanitizePositions(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 100).map(p => ({
-    ticket: String(p.ticket || "").slice(0, 32),
-    symbol: String(p.symbol || "").slice(0, 32),
-    side: ["BUY", "SELL"].includes(p.side) ? p.side : "UNKNOWN",
-    volume: safeNum(p.volume) ? p.volume : null,
-    openPrice: safeNum(p.openPrice) ? p.openPrice : null,
-    currentPrice: safeNum(p.currentPrice) ? p.currentPrice : null,
-    sl: safeNum(p.sl) ? p.sl : null,
-    tp: safeNum(p.tp) ? p.tp : null,
-    profit: safeNum(p.profit) ? p.profit : null
-  }));
+  return raw.slice(0, 100).map(p => {
+    const position = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+    return {
+      ticket: String(position.ticket || "").slice(0, 32),
+      symbol: String(position.symbol || "").slice(0, 32),
+      side: ["BUY", "SELL"].includes(position.side) ? position.side : "UNKNOWN",
+      volume: safeNum(position.volume) ? position.volume : null,
+      openPrice: safeNum(position.openPrice) ? position.openPrice : null,
+      currentPrice: safeNum(position.currentPrice) ? position.currentPrice : null,
+      sl: safeNum(position.sl) ? position.sl : null,
+      tp: safeNum(position.tp) ? position.tp : null,
+      profit: safeNum(position.profit) ? position.profit : null
+    };
+  });
 }
 
 exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPER], timeoutSeconds: 10, memory: "256MiB" }, async (req, res) => {
@@ -61,6 +64,10 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
     const telemetrySnap = await db.collection("mt5Telemetry").doc(docId).get();
     if (!telemetrySnap.exists) return res.status(404).json({ error: "NO_TELEMETRY_YET" });
     const data = telemetrySnap.data();
+    const receivedAtMs = data.receivedAt && typeof data.receivedAt.toMillis === "function"
+      ? data.receivedAt.toMillis()
+      : null;
+    const ageSeconds = receivedAtMs === null ? null : Math.max(0, Math.floor((Date.now() - receivedAtMs) / 1000));
     return res.status(200).json({
       ok: true,
       accountId: data.accountId,
@@ -75,6 +82,9 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
       marginLevel: data.marginLevel,
       positions: data.positions,
       receivedAt: data.receivedAt,
+      receivedAtEpochMs: receivedAtMs,
+      ageSeconds,
+      isStale: ageSeconds === null || ageSeconds > 90,
       demoVerification: data.demoVerification,
       executionEnabled: false
     });
@@ -98,16 +108,18 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
 
   // Fail closed: bridge tokens are demo-scoped and REAL-mode telemetry is rejected.
   const tokenData = tokenSnap.data();
-  if (Array.isArray(tokenData.permissions) && !tokenData.permissions.includes("ingest")) return res.status(403).json({ error: "INGEST_ACCESS_DENIED" });
+  if (!Array.isArray(tokenData.permissions) || !tokenData.permissions.includes("ingest"))
+    return res.status(403).json({ error: "INGEST_ACCESS_DENIED" });
   if (tokenData.environment !== "DEMO" || b.reportedMode !== "DEMO")
     return res.status(403).json({ error: "DEMO_ONLY" });
-  if (tokenData.accountId && tokenData.accountId !== accountId)
+  if (!tokenData.accountId || tokenData.accountId !== accountId)
     return res.status(403).json({ error: "ACCOUNT_MISMATCH" });
-  if (tokenData.server && tokenData.server !== server)
+  if (!tokenData.server || tokenData.server !== server)
     return res.status(403).json({ error: "SERVER_MISMATCH" });
 
   const now = Date.now();
-  const lastAt = Number(tokenData.lastAt || 0);
+  const parsedLastAt = Number(tokenData.lastAt || 0);
+  const lastAt = Number.isFinite(parsedLastAt) ? parsedLastAt : 0;
   if (now - lastAt < 10000) return res.status(429).json({ error: "RATE_LIMIT" });
 
   const telemetry = {
