@@ -1522,7 +1522,6 @@ private fun BrokerAccountEditDialog(
     var brokerType by remember { mutableStateOf(account?.brokerType ?: initialBrokerType ?: "PAPER_TRADING") }
     var accountName by remember { mutableStateOf(account?.accountName ?: "") }
     var accountId by remember { mutableStateOf(account?.accountId ?: "") }
-    var tokenOrPass by remember { mutableStateOf(account?.apiTokenOrPassword ?: "") }
     var serverOrUrl by remember { mutableStateOf(account?.serverOrEndpoint ?: "") }
     var env by remember { mutableStateOf(account?.environment ?: "DEMO") }
     var balance by remember { mutableStateOf((account?.balance ?: 100000.0).toString()) }
@@ -1679,7 +1678,7 @@ private fun BrokerAccountEditDialog(
                     FilterChip(
                         selected = env == "LIVE",
                         onClick = { env = "LIVE" },
-                        label = { Text("SIMULATED PAPER SANDBOX") },
+                        label = { Text("LIVE (NOT ENABLED)") },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF00E5FF).copy(alpha = 0.2f), selectedLabelColor = Color(0xFF00E5FF)),
                         modifier = Modifier.weight(1f)
                     )
