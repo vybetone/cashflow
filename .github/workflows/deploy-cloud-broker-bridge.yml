@@ -1,0 +1,59 @@
+name: Deploy CashFlow Cloud Broker Bridge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Firebase Cloud Functions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify required deployment secret
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Add FIREBASE_SERVICE_ACCOUNT_CASHFLOW in GitHub Actions secrets before deployment."
+            exit 1
+          fi
+          if [ -z "$CF_BRIDGE_PEPPER" ] || [ "${#CF_BRIDGE_PEPPER}" -lt 32 ]; then
+            echo "::error::Add CF_BRIDGE_PEPPER as a GitHub Actions secret (minimum 32 characters)."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          printf '%s' "$CF_BRIDGE_PEPPER" > "$RUNNER_TEMP/cf-bridge-pepper.txt"
+          node -e "const x=require(process.env.SA_FILE); if(x.project_id !== 'cash-flow-5d539' || !x.client_email || !x.private_key) { console.error('Service account must belong to Firebase project cash-flow-5d539'); process.exit(1); }"
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASHFLOW }}
+          CF_BRIDGE_PEPPER: ${{ secrets.CF_BRIDGE_PEPPER }}
+          SA_FILE: ${{ runner.temp }}/firebase-service-account.json
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Install Functions dependencies
+        working-directory: functions
+        run: npm install
+
+      - name: Set Firebase bridge pepper secret
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: firebase functions:secrets:set CF_BRIDGE_PEPPER --data-file "$RUNNER_TEMP/cf-bridge-pepper.txt" --project cash-flow-5d539 --non-interactive
+
+      - name: Run broker bridge tests
+        working-directory: functions
+        run: npm run test:bridge
+
+      - name: Deploy MT5 telemetry and broker capability discovery
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: firebase deploy --only functions:mt5Telemetry,functions:universalBrokerCapabilities --project cash-flow-5d539 --non-interactive

@@ -103,6 +103,8 @@ private data class Mt5CloudSnapshot(
     val freeMargin: Double?,
     val positions: Int,
     val receivedAt: String,
+    val ageSeconds: Int?,
+    val isStale: Boolean,
     val verification: String
 )
 
@@ -144,7 +146,13 @@ private object Mt5CloudReader {
                 equity = json.opt("equity")?.let { if (it == JSONObject.NULL) null else (it as? Number)?.toDouble() },
                 freeMargin = json.opt("freeMargin")?.let { if (it == JSONObject.NULL) null else (it as? Number)?.toDouble() },
                 positions = positions?.length() ?: 0,
-                receivedAt = json.optJSONObject("receivedAt")?.optLong("_seconds")?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(it * 1000)) } ?: "Timestamp unavailable",
+                receivedAt = json.optLong("receivedAtEpochMs", 0L).takeIf { it > 0L }
+                    ?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(it)) }
+                    ?: "Timestamp unavailable",
+                ageSeconds = json.opt("ageSeconds")?.let { value ->
+                    if (value == JSONObject.NULL) null else (value as? Number)?.toInt()
+                },
+                isStale = json.optBoolean("isStale", true),
                 verification = json.optString("demoVerification", "UNVERIFIED")
             )
         }
@@ -171,8 +179,12 @@ fun AndroidMt5CloudBridgeCard(modifier: Modifier = Modifier) {
             try {
                 val result = Mt5CloudReader.fetch(config)
                 snapshot = result
-                status = "TELEMETRY RECEIVED"
-                message = "Demo data reported by the remote MT5 terminal. Not independently verified."
+                status = if (result.isStale) "STALE TELEMETRY" else "TELEMETRY RECEIVED"
+                message = if (result.isStale) {
+                    "Last terminal update is stale or its timestamp is unavailable. Do not rely on these values."
+                } else {
+                    "Demo data reported by the remote MT5 terminal. Not independently verified."
+                }
             } catch (error: Exception) {
                 status = "NOT CONNECTED"
                 message = error.message ?: "Unable to read cloud telemetry."
@@ -191,10 +203,14 @@ fun AndroidMt5CloudBridgeCard(modifier: Modifier = Modifier) {
             Text("ANDROID → MT5 CLOUD BRIDGE", color = Color(0xFF00E5FF), style = MaterialTheme.typography.titleSmall)
             Text(status, color = if (status == "TELEMETRY RECEIVED") Color(0xFF00E676) else Color(0xFFFFB74D), style = MaterialTheme.typography.labelLarge)
             snapshot?.let {
+                fun amount(value: Double?): String = value?.let { number ->
+                    String.format(java.util.Locale.US, "%.2f", number)
+                } ?: "Unavailable"
                 Text("Account: ${it.accountId}  •  ${it.server}", color = Color.White)
-                Text("Balance: ${it.balance ?: 0.0} ${it.currency}    Equity: ${it.equity ?: 0.0} ${it.currency}", color = Color.White)
-                Text("Free margin: ${it.freeMargin ?: 0.0} ${it.currency}    Open positions: ${it.positions}", color = Color.White)
-                Text("Received: ${it.receivedAt}  •  ${it.verification}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Balance: ${amount(it.balance)} ${it.currency}    Equity: ${amount(it.equity)} ${it.currency}", color = Color.White)
+                Text("Free margin: ${amount(it.freeMargin)} ${it.currency}    Open positions: ${it.positions}", color = Color.White)
+                Text("Received: ${it.receivedAt}  •  Age: ${it.ageSeconds?.let { age -> "${age}s" } ?: "unknown"}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Verification: ${it.verification}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
             }
             Text(message, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
