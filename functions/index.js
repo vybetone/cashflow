@@ -2,10 +2,23 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
+const { listProviders } = require("./universal-bridge");
 
 admin.initializeApp();
 const db = admin.firestore();
 const BRIDGE_PEPPER = defineSecret("CF_BRIDGE_PEPPER");
+
+// Public capability discovery only. Never returns account data, credentials, or token metadata.
+exports.universalBrokerCapabilities = onRequest({ region: "us-central1", timeoutSeconds: 5, memory: "128MiB" }, async (req, res) => {
+  res.set("Cache-Control", "public, max-age=60");
+  res.set("X-Content-Type-Options", "nosniff");
+  if (req.method !== "GET") return res.status(405).json({ error: "METHOD_NOT_ALLOWED" });
+  return res.status(200).json({
+    schema: 1,
+    executionEnabled: false,
+    providers: listProviders()
+  });
+});
 
 function sha256(s) {
   return crypto.createHash("sha256").update(s).digest("hex");
