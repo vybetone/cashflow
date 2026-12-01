@@ -85,6 +85,7 @@ exports.mt5Telemetry = onRequest({ region: "us-central1", secrets: [BRIDGE_PEPPE
 
   // Fail closed: bridge tokens are demo-scoped and REAL-mode telemetry is rejected.
   const tokenData = tokenSnap.data();
+  if (Array.isArray(tokenData.permissions) && !tokenData.permissions.includes("ingest")) return res.status(403).json({ error: "INGEST_ACCESS_DENIED" });
   if (tokenData.environment !== "DEMO" || b.reportedMode !== "DEMO")
     return res.status(403).json({ error: "DEMO_ONLY" });
   if (tokenData.accountId && tokenData.accountId !== accountId)
