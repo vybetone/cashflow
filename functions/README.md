@@ -33,3 +33,18 @@ Cash Flow AI now includes an Android Keystore-backed client for reading demo tel
 
 ## Critical Android-only limitation
 The Android app is only the control/display interface. MetaTrader 5 for Android does not expose the desktop terminal's MQL5 Expert Advisor runtime or a general account-telemetry API for third-party apps. The existing `CashFlowTelemetry.mq5` sender therefore still needs a running MT5 desktop terminal. To avoid operating a PC yourself, that terminal and EA must run on a separately provisioned Windows VPS/cloud desktop. This repository change does **not** provision or pay for a VPS, deploy Firebase resources, or log into a broker account. Do not enter MT5 passwords into Cash Flow AI or share them in chat.
+
+
+## Universal bridge capability discovery
+
+A public, non-sensitive capability endpoint is exported as `universalBrokerCapabilities`. It returns provider names, adapter readiness, supported environments, and execution flags only. It does not return account data or credentials. Current readiness is MT5 DEMO read-only telemetry; MT4, Deriv, and cTrader are planned and cannot be connected yet.
+
+After deployment, the endpoint is:
+
+`https://us-central1-cash-flow-5d539.cloudfunctions.net/universalBrokerCapabilities`
+
+## Deploy from GitHub Actions (phone-friendly)
+
+A manual workflow is available at **Actions → Deploy CashFlow Cloud Broker Bridge → Run workflow**. Before running it, a repository administrator must add the GitHub Actions secret `FIREBASE_SERVICE_ACCOUNT_CASHFLOW` containing a Firebase service-account JSON key for project `cash-flow-5d539`, with permission to deploy Cloud Functions. The Firebase project must already have Firestore and Cloud Functions enabled, and the Firebase secret `CF_BRIDGE_PEPPER` (at least 32 random bytes) must already exist. The workflow tests the provider registry, then deploys `mt5Telemetry` and `universalBrokerCapabilities`.
+
+This workflow does not create a Windows VPS, sign into MT5, provision broker tokens, or enable order execution. The Windows MT5 terminal + EA and separately scoped ingest/read tokens are still required for actual telemetry.
